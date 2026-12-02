@@ -3,7 +3,7 @@
  * Plugin Name: Contact Form + GoHighLevel
  * Plugin URI: https://upwork.com/freelancers/adelsherif8
  * Description: Fully customizable contact form with GoHighLevel CRM integration. Use shortcode [contact_form_ghl].
- * Version:     2.6.45
+ * Version:     2.6.46
  * Author:      Adel Emad
  * Author URI:  https://upwork.com/freelancers/adelsherif8
  * License:     GPL-2.0+
@@ -7075,7 +7075,8 @@ function cfg_shortcode( $atts = [], $embed = false ) {
                 utmkeyword_custom:  _getParam('utmkeyword_custom'),
                 utmterm_custom:     _getParam('utmterm_custom'),
                 gclid_custom:       _getParam('gclid_custom'),
-                cfg_landing:        <?= cfg_landing_url_js( 'contact' ) ?>
+                cfg_landing:        <?= cfg_landing_url_js( 'contact' ) ?>,
+                src:                (function(){try{return sessionStorage.getItem('lead_src')||'';}catch(e){return '';}})()
             };
             btn.disabled = true; lbl.textContent = 'Sending\u2026';
             <?= cfg_fresh_nonce_js() ?>
@@ -7334,7 +7335,8 @@ function cfg_embed_shortcode_OLD_UNUSED() {
                 utmkeyword_custom:  _getParam('utmkeyword_custom'),
                 utmterm_custom:     _getParam('utmterm_custom'),
                 gclid_custom:       _getParam('gclid_custom'),
-                cfg_landing:        <?= cfg_landing_url_js( 'contact' ) ?>
+                cfg_landing:        <?= cfg_landing_url_js( 'contact' ) ?>,
+                src:                (function(){try{return sessionStorage.getItem('lead_src')||'';}catch(e){return '';}})()
             };
             btn.disabled = true; lbl.textContent = 'Sending\u2026';
             <?= cfg_fresh_nonce_js() ?>
@@ -7815,6 +7817,7 @@ function cfg_ajax_submit() {
     ] );
     $cfg_landing_url = cfg_lead_landing_url();
     if ( $cfg_landing_url !== '' ) $entry_meta['landing'] = $cfg_landing_url;
+    $entry_meta = array_merge( $entry_meta, cfg_lead_src() ); // this visit's traffic source wins
     $entry_meta['_ghl_fields_sent'] = $custom_fields;
     $entry_meta['_ghl_http_code']   = $code;
     $entry_meta['_ghl_response']    = $body;
@@ -8578,6 +8581,7 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
             var _fd=new FormData(form);
             ['utmcampaign_custom','utmmedium_custom','utmcontent_custom','utmkeyword_custom','utmterm_custom','gclid_custom'].forEach(function(k){ _fd.append(k,_gp(k)); });
             _fd.append('cfg_landing', <?= cfg_landing_url_js( 'aligner' ) ?>);
+            _fd.append('src', (function(){try{return sessionStorage.getItem('lead_src')||'';}catch(e){return '';}})());
             <?= cfg_fresh_nonce_js() ?>
             window.cfgFreshNonce(ajaxUrl, 'cfg_aligner_submit', _fd.get('alg_nonce')).then(function(n){ _fd.set('alg_nonce', n); return fetch(ajaxUrl,{method:'POST',body:_fd}); })
             .then(function(r){ return r.json(); })
@@ -8766,6 +8770,7 @@ function cfg_aligner_ajax_submit() {
     ] ) );
     $cfg_landing_url = cfg_lead_landing_url();
     if ( $cfg_landing_url !== '' ) $entry_meta['landing'] = $cfg_landing_url;
+    $entry_meta = array_merge( $entry_meta, cfg_lead_src() ); // this visit's traffic source wins
     $entry_meta['_ghl_fields_sent'] = $custom;
     $entry_meta['_ghl_http_code']   = $code;
     $entry_meta['_ghl_response']    = $body;
@@ -10065,6 +10070,7 @@ $_sections_col = $result_sections_html
     var fd    = new FormData();
     fd.append('action',    'cfg_implant_submit');
     fd.append('cfg_landing', <?= cfg_landing_url_js( 'implant' ) ?>);
+    fd.append('src', (function(){try{return sessionStorage.getItem('lead_src')||'';}catch(e){return '';}})());
     fd.append('imp_nonce', config.nonce);
     fd.append('firstName', fn);
     fd.append('lastName',  ln);
@@ -10314,6 +10320,7 @@ function cfg_implant_ajax_submit() {
     }
     $cfg_landing_url = cfg_lead_landing_url();
     if ( $cfg_landing_url !== '' ) $entry_meta['landing'] = $cfg_landing_url;
+    $entry_meta = array_merge( $entry_meta, cfg_lead_src() ); // this visit's traffic source wins
     $entry_meta['_ghl_fields_sent'] = $custom;
     $entry_meta['_ghl_http_code']   = $code;
     $entry_meta['_ghl_response']    = $body;
@@ -11274,4 +11281,53 @@ function cfg_review_ajax_submit() {
 
     cfg_log_entry( 'review', $first, $last, $email, $phone, $meta, $ghl_ok ? 'ok' : 'error' );
     wp_send_json_success( 'ok' );
+}
+
+/* ═══════════════════════════════════════════════════════════════
+ * Traffic source of the visit (same as Pack Once / CFT Storage).
+ * In every page's head, so it is caught on whichever page the visit starts.
+ * Saved once per visit in sessionStorage 'lead_src' and never overwritten
+ * during it: the referring site ("(direct)" if none or our own site, max 500
+ * chars) and the campaign / click IDs of the landing address (also the
+ * *_custom names the Google Ads suffix on this account uses). Each lead form
+ * sends it as `src`; it is stored with the entry for the source reports.
+ * Nothing else about the visitor is stored, and a missing value never stops a form.
+ * ═══════════════════════════════════════════════════════════════ */
+add_action( 'wp_head', 'cfg_lead_src_script', 1 );
+function cfg_lead_src_script() {
+    if ( is_admin() ) return;
+    echo "<script>" . <<<'JS'
+(function(){var K='lead_src';
+try{if(!sessionStorage.getItem(K)){var r=document.referrer||'',x=false;
+try{x=!!r&&new URL(r).hostname.replace(/^www\./,'')!==location.hostname.replace(/^www\./,'');}catch(e){}
+var o={referrer:x?r.slice(0,500):'(direct)'},q=new URLSearchParams(location.search),
+A={utm_source:['utm_source','utmsource_custom'],utm_medium:['utm_medium','utmmedium_custom'],utm_campaign:['utm_campaign','utmcampaign_custom'],utm_term:['utm_term','utmterm_custom'],utm_content:['utm_content','utmcontent_custom'],gclid:['gclid','gclid_custom'],gbraid:['gbraid'],wbraid:['wbraid'],fbclid:['fbclid'],msclkid:['msclkid']};
+for(var k in A){for(var i=0;i<A[k].length;i++){var v=String(q.get(A[k][i])||'').trim();if(v){o[k]=v.slice(0,500);break;}}}
+sessionStorage.setItem(K,JSON.stringify(o));}}catch(e){}})();
+JS
+    . "</script>\n";
+}
+
+/**
+ * The visit's traffic source posted with a lead as `src` (JSON from sessionStorage 'lead_src'):
+ * only the known keys, plain text, max 500 chars each. Never throws — a missing or bad value gives [].
+ */
+function cfg_lead_src(): array {
+    $out = [];
+    try {
+        $raw = isset( $_POST['src'] ) ? wp_unslash( $_POST['src'] ) : '';
+        if ( is_string( $raw ) && strlen( $raw ) > 20000 ) return $out;
+        $in = is_array( $raw ) ? $raw : json_decode( (string) $raw, true );
+        if ( ! is_array( $in ) ) return $out;
+        foreach ( [ 'referrer', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid' ] as $k ) {
+            if ( ! isset( $in[ $k ] ) || ! is_scalar( $in[ $k ] ) ) continue;
+            $v = wp_check_invalid_utf8( wp_strip_all_tags( (string) $in[ $k ] ), true );
+            $v = trim( (string) preg_replace( '/[\x00-\x1F\x7F]+/u', ' ', $v ) );
+            $v = function_exists( 'mb_substr' ) ? mb_substr( $v, 0, 500 ) : substr( $v, 0, 500 );
+            if ( $v !== '' ) $out[ $k ] = $v;
+        }
+    } catch ( \Throwable $e ) {
+        return [];
+    }
+    return $out;
 }
