@@ -3,7 +3,7 @@
  * Plugin Name: Contact Form + GoHighLevel
  * Plugin URI: https://upwork.com/freelancers/adelsherif8
  * Description: Fully customizable contact form with GoHighLevel CRM integration. Use shortcode [contact_form_ghl].
- * Version:     2.6.46
+ * Version:     2.6.47
  * Author:      Adel Emad
  * Author URI:  https://upwork.com/freelancers/adelsherif8
  * License:     GPL-2.0+
@@ -8077,9 +8077,48 @@ function cfg_aligner_sanitize( $input ) {
 // ═══════════════════════════════════════════════════════════════
 add_shortcode( 'aligner_form_ghl', 'cfg_aligner_shortcode' );
 
-function cfg_aligner_shortcode() {
+// Mix a hex colour toward another ($t = 0 keeps $hex, 1 gives $to). Used by the v2 ending palette.
+function cfg_hex_mix( $hex, $to, $t ) {
+    $a = sscanf( ltrim( $hex, '#' ), '%02x%02x%02x' );
+    $b = sscanf( ltrim( $to,  '#' ), '%02x%02x%02x' );
+    if ( count( array_filter( $a, 'is_int' ) ) < 3 || count( array_filter( $b, 'is_int' ) ) < 3 ) return $hex;
+    $o = '#';
+    for ( $i = 0; $i < 3; $i++ ) $o .= sprintf( '%02x', (int) round( $a[ $i ] + ( $b[ $i ] - $a[ $i ] ) * $t ) );
+    return $o;
+}
+
+function cfg_aligner_shortcode( $atts = [] ) {
     $s      = cfg_get();
     $steps  = cfg_aligner_get();
+
+    // ── Opt-in v2 ending (results preview → first name → phone → confirmation) ──
+    // [aligner_form_ghl ending="v2"] is a PREVIEW: it saves nothing, sends nothing to GHL and
+    // records no analytics events. Live pages without the attribute are unchanged.
+    $atts = shortcode_atts( [
+        'ending'      => '',
+        'clinic'      => '',
+        'sms'         => '',
+        'phone'       => '',
+        'address'     => '',
+        'doctors'     => '',
+        'results_url' => '',
+    ], (array) $atts, 'aligner_form_ghl' );
+    $v2 = ( $atts['ending'] === 'v2' );
+    if ( $v2 ) {
+        $steps = array_values( array_filter( $steps, function ( $st ) {
+            return ! in_array( $st['type'] ?? '', [ 'content', 'contact' ], true );
+        } ) );
+        foreach ( [ 'v2_results', 'v2_name', 'v2_phone', 'v2_done' ] as $vt ) $steps[] = [ 'type' => $vt ];
+        $v2_clinic  = $atts['clinic'] !== '' ? $atts['clinic'] : get_bloginfo( 'name' );
+        $v2_sms     = $atts['sms']   !== '' ? $atts['sms']   : '[CLINIC SMS NUMBER]';
+        $v2_phone   = $atts['phone'] !== '' ? $atts['phone'] : '[CLINIC PHONE]';
+        $v2_docs    = $atts['doctors'];
+        $v2_inits   = [];
+        foreach ( preg_split( '/\s*(?:&|,| and )\s*/', $v2_docs ) as $dn ) {
+            $w = array_values( array_filter( preg_split( '/\s+/', preg_replace( '/^Dr\.?\s*/i', '', trim( $dn ) ) ) ) );
+            if ( $w ) $v2_inits[] = strtoupper( mb_substr( $w[0], 0, 1 ) . ( count( $w ) > 1 ? mb_substr( end( $w ), 0, 1 ) : '' ) );
+        }
+    }
     $font   = cfg_font_setup( $s );
     $accent = sanitize_hex_color( $s['alg_accent_color'] ?? '#C9A84C' ) ?: '#C9A84C';
     $bg     = sanitize_hex_color( $s['alg_bg_color'] ?? '#ffffff' ) ?: '#ffffff';
@@ -8192,12 +8231,78 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
   .<?= $uid ?>-img2 .<?= $uid ?>-card img,.<?= $uid ?>-img3 .<?= $uid ?>-card img{width:52px!important;height:52px!important;}
 }
 @keyframes <?= $uid ?>_shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-7px)}40%{transform:translateX(7px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
+<?php if ( $v2 ):
+    $v2btn  = cfg_hex_mix( $accent, '#000000', 0.25 );
+    $v2dark = cfg_hex_mix( $accent, '#000000', 0.6 );
+    $v2tint = cfg_hex_mix( $accent, '#ffffff', 0.9 );
+    $mc     = esc_attr( $s['muted_color'] );
+    $bc     = esc_attr( $s['border_color'] ); ?>
+/* ── v2 ending (preview) ── */
+#<?= $uid ?>-v2banner{background:#fff7ed;color:#9a3412;font-size:12px;font-weight:600;text-align:center;padding:6px 12px;border-bottom:1px solid #fed7aa;}
+#<?= $uid ?>-brand{font-weight:800;font-size:0.95rem;color:<?= $v2dark ?>;white-space:nowrap;flex-shrink:0;letter-spacing:-0.01em;}
+#<?= $uid ?>-brand span{color:<?= $v2btn ?>;}
+.<?= $uid ?>-v2 h2{font-size:clamp(1.45rem,3.6vw,2rem);font-weight:800;color:<?= $tc ?>;margin:0 0 0.6rem;line-height:1.22;letter-spacing:-0.02em;}
+.<?= $uid ?>-v2pill{display:inline-flex;align-items:center;gap:0.4rem;background:<?= $v2tint ?>;color:<?= $v2dark ?>;border-radius:99px;padding:0.3rem 0.8rem;font-size:0.75rem;font-weight:700;margin-bottom:1rem;}
+.<?= $uid ?>-v2sub{color:<?= $mc ?>;font-size:0.92rem;margin:0 0 1.1rem;line-height:1.6;}
+.<?= $uid ?>-v2sum{display:grid;grid-template-columns:1fr 1fr;gap:0.9rem 1rem;border:1px solid <?= $bc ?>;border-radius:10px;padding:1rem 1.1rem;margin-bottom:0.9rem;}
+.<?= $uid ?>-v2sum span,.<?= $uid ?>-v2stat span{display:block;font-size:0.68rem;font-weight:700;letter-spacing:0.07em;text-transform:uppercase;color:<?= $mc ?>;margin-bottom:0.15rem;}
+.<?= $uid ?>-v2stat span{text-transform:none;letter-spacing:0;font-weight:500;font-size:0.78rem;}
+.<?= $uid ?>-v2sum b{font-size:0.92rem;font-weight:600;color:<?= $tc ?>;}
+.<?= $uid ?>-v2stats{display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;margin-bottom:0.9rem;}
+.<?= $uid ?>-v2stat{background:#f3f4f6;border-radius:10px;padding:0.85rem 1rem;}
+.<?= $uid ?>-v2stat b{font-size:1.25rem;font-weight:800;color:<?= $v2dark ?>;}
+.<?= $uid ?>-v2promo{display:flex;align-items:center;gap:0.9rem;background:<?= $v2dark ?>;color:#fff;border-radius:10px;padding:1rem 1.1rem;margin-bottom:0.9rem;}
+.<?= $uid ?>-v2promo .ic{flex-shrink:0;width:2.4rem;height:2.4rem;border-radius:50%;background:rgba(255,255,255,0.14);display:flex;align-items:center;justify-content:center;}
+.<?= $uid ?>-v2promo b{display:block;font-size:0.95rem;}
+.<?= $uid ?>-v2promo small{display:block;font-size:0.82rem;opacity:0.85;line-height:1.45;}
+.<?= $uid ?>-btn.<?= $uid ?>-v2btn{background:<?= $v2btn ?>!important;width:100%!important;font-size:1rem!important;padding:0.95rem 1rem!important;font-weight:700!important;border-radius:8px!important;}
+.<?= $uid ?>-v2fine{text-align:center;color:<?= $mc ?>;font-size:0.78rem;line-height:1.55;margin:0.85rem 0 0;}
+.<?= $uid ?>-v2lbl{display:block;font-size:0.85rem;font-weight:600;color:<?= $tc ?>;margin:0.9rem 0 0.4rem;}
+.<?= $uid ?>-v2 .<?= $uid ?>-input{margin-bottom:1rem;font-size:1rem!important;padding:0.85rem 1rem!important;border-radius:8px!important;}
+.<?= $uid ?>-v2incl{background:<?= $v2tint ?>;border-radius:10px;padding:1rem 1.1rem;margin-top:1rem;}
+.<?= $uid ?>-v2incl div:first-child{font-size:0.7rem;font-weight:800;letter-spacing:0.07em;text-transform:uppercase;color:<?= $v2dark ?>;margin-bottom:0.5rem;}
+.<?= $uid ?>-v2incl p{margin:0.35rem 0;font-size:0.9rem;font-weight:600;color:<?= $tc ?>;display:flex;gap:0.6rem;align-items:baseline;}
+.<?= $uid ?>-v2incl i{color:<?= $v2btn ?>;font-size:0.8rem;}
+.<?= $uid ?>-v2tel{display:flex;border:1px solid <?= $bc ?>;border-radius:8px;overflow:hidden;margin-bottom:1rem;transition:border-color .2s,box-shadow .2s;}
+.<?= $uid ?>-v2tel:focus-within{border-color:<?= $accent ?>;box-shadow:0 0 0 3px <?= $accent ?>22;}
+.<?= $uid ?>-v2tel span{background:#f3f4f6;border-right:1px solid <?= $bc ?>;padding:0.85rem 0.9rem;font-weight:700;font-size:0.9rem;color:#374151;white-space:nowrap;}
+.<?= $uid ?>-v2tel input{flex:1;min-width:0;border:none!important;outline:none!important;box-shadow:none!important;padding:0.85rem 1rem!important;font-size:1rem!important;font-family:inherit!important;color:<?= $tc ?>!important;background:#fff!important;margin:0!important;}
+.<?= $uid ?>-v2err .<?= $uid ?>-v2tel,.<?= $uid ?>-v2err.<?= $uid ?>-input{border-color:#dc2626!important;}
+.<?= $uid ?>-v2msg{display:block;color:#dc2626;font-size:0.78rem;font-weight:600;margin:-0.6rem 0 0.9rem;}
+.<?= $uid ?>-v2link{display:block;margin:0.9rem auto 0;background:none!important;border:none!important;color:<?= $v2btn ?>!important;font-weight:600!important;font-size:0.85rem!important;text-decoration:underline!important;cursor:pointer!important;padding:0!important;font-family:inherit!important;box-shadow:none!important;}
+.<?= $uid ?>-v2doc{border:1px solid <?= $bc ?>;border-radius:10px;padding:1rem 1.1rem;margin-top:1.25rem;}
+.<?= $uid ?>-v2doc .top{display:flex;align-items:center;gap:0.75rem;padding-bottom:0.8rem;border-bottom:1px solid <?= $bc ?>;margin-bottom:0.7rem;}
+.<?= $uid ?>-v2av{display:flex;flex-shrink:0;}
+.<?= $uid ?>-v2av em{font-style:normal;width:2.4rem;height:2.4rem;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:0.78rem;font-weight:800;background:<?= $v2tint ?>;color:<?= $v2dark ?>;border:2px solid #fff;}
+.<?= $uid ?>-v2av em+em{margin-left:-0.6rem;background:<?= $v2dark ?>;color:#fff;}
+.<?= $uid ?>-v2doc b{display:block;font-size:0.9rem;color:<?= $tc ?>;}
+.<?= $uid ?>-v2doc small{color:<?= $mc ?>;font-size:0.8rem;}
+.<?= $uid ?>-v2doc p{margin:0.3rem 0;font-size:0.82rem;color:#374151;display:flex;gap:0.6rem;align-items:baseline;}
+.<?= $uid ?>-v2doc p i{color:<?= $v2btn ?>;width:0.9rem;text-align:center;}
+.<?= $uid ?>-v2donehd{display:flex;align-items:center;gap:0.9rem;margin-bottom:0.8rem;}
+.<?= $uid ?>-v2donehd .ok{flex-shrink:0;width:3rem;height:3rem;border-radius:50%;background:<?= $v2tint ?>;color:<?= $v2btn ?>;display:flex;align-items:center;justify-content:center;font-size:1.1rem;}
+.<?= $uid ?>-v2donehd h2{margin:0;}
+.<?= $uid ?>-v2 h3{font-size:1.05rem;font-weight:800;color:<?= $tc ?>;margin:1.25rem 0 0.75rem;line-height:1.35;}
+.<?= $uid ?>-v2ba{border:1px solid <?= $bc ?>;border-radius:10px;overflow:hidden;margin-bottom:0.75rem;}
+.<?= $uid ?>-v2ba .pics{display:grid;grid-template-columns:1fr 1fr;height:140px;}
+.<?= $uid ?>-v2ba .pics div{position:relative;background:#e5e7eb;}
+.<?= $uid ?>-v2ba .pics div+div{background:<?= $v2tint ?>;}
+.<?= $uid ?>-v2ba .pics em{position:absolute;left:0.6rem;bottom:0.6rem;background:#fff;border-radius:4px;padding:0.15rem 0.5rem;font-style:normal;font-size:0.72rem;font-weight:700;color:#374151;}
+.<?= $uid ?>-v2ba .cap{padding:0.65rem 0.9rem;font-size:0.82rem;color:#374151;}
+.<?= $uid ?>-v2call{display:block;text-align:center;margin-top:1rem;color:<?= $v2btn ?>!important;font-weight:600;font-size:0.9rem;text-decoration:none!important;}
+<?php endif; ?>
 </style>
 <?php if ( ! empty( $s['alg_hide_page_header'] ) ): ?><style>header,#masthead,.site-header,.header-wrap,.header-main,[role="banner"]{display:none!important;}</style><?php endif; ?>
 
 <div id="<?= $uid ?>-wrap">
+  <?php if ( $v2 ): ?><div id="<?= $uid ?>-v2banner">Preview of the new Invisalign ending &middot; nothing entered here is saved or sent</div><?php endif; ?>
   <div id="<?= $uid ?>-topbar">
     <div id="<?= $uid ?>-topbar-inner">
+      <?php if ( $v2 ):
+          $bw = preg_split( '/\s+/', trim( $v2_clinic ) );
+          $bl = count( $bw ) > 1 ? array_pop( $bw ) : '';
+          echo '<div id="' . $uid . '-brand">' . esc_html( implode( ' ', $bw ) ) . ( $bl !== '' ? ' <span>' . esc_html( $bl ) . '</span>' : '' ) . '</div>';
+      endif; ?>
       <div id="<?= $uid ?>-counter"></div>
       <div id="<?= $uid ?>-prog-wrap"><div id="<?= $uid ?>-prog-bar"></div></div>
       <div id="<?= $uid ?>-trust">Free &middot; No Obligation</div>
@@ -8348,6 +8453,77 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
                 echo '</form>';
             }
 
+            // ── v2 ENDING (preview only) ───────────────────────────
+            elseif ( $v2 && $type === 'v2_results' ) { ?>
+<div class="<?= $uid ?>-v2">
+  <div class="<?= $uid ?>-v2pill"><i class="fa-solid fa-check"></i> Assessment complete</div>
+  <h2>Good news: cases like yours are commonly treated with Invisalign</h2>
+  <p class="<?= $uid ?>-v2sub">Here's what your answers tell us so far.</p>
+  <div class="<?= $uid ?>-v2sum">
+    <div><span>Alignment</span><b data-v2="teeth_alignment">&mdash;</b></div>
+    <div><span>Bite</span><b data-v2="bite_issues">&mdash;</b></div>
+    <div><span>Past ortho</span><b data-v2="prev_orthodontic">&mdash;</b></div>
+    <div><span>Dental work</span><b data-v2="dental_work">&mdash;</b></div>
+  </div>
+  <div class="<?= $uid ?>-v2stats">
+    <div class="<?= $uid ?>-v2stat"><span>Case type</span><b data-v2="case">&mdash;</b></div>
+    <div class="<?= $uid ?>-v2stat"><span>Estimated treatment</span><b data-v2="months">&mdash;</b></div>
+  </div>
+  <div class="<?= $uid ?>-v2promo"><div class="ic"><i class="fa-solid fa-tag"></i></div><div><b>Your exact price + $1000 certificate</b><small>Ready now. We'll text it to you in seconds.</small></div></div>
+  <button type="button" class="<?= $uid ?>-btn <?= $uid ?>-v2btn" onclick="<?= $uid ?>go(<?= $i + 1 ?>)">Get My Price + $1000 Off <i class="fa-solid fa-arrow-right" style="font-size:0.85em;"></i></button>
+  <p class="<?= $uid ?>-v2fine">An online guide, not a diagnosis. A dentist confirms your plan at your free 3D iTero scan.</p>
+</div>
+<?php       }
+            elseif ( $v2 && $type === 'v2_name' ) { ?>
+<div class="<?= $uid ?>-v2">
+  <div class="<?= $uid ?>-backrow"><button type="button" class="<?= $uid ?>-ghost" onclick="<?= $uid ?>go(<?= $i - 1 ?>)"><i class="fa-solid fa-arrow-left" style="font-size:0.8em;"></i> Back to results</button></div>
+  <h2>Who should we prepare this estimate for?</h2>
+  <label class="<?= $uid ?>-v2lbl" for="<?= $uid ?>-v2fn">First name</label>
+  <input id="<?= $uid ?>-v2fn" type="text" class="<?= $uid ?>-input" placeholder="Jane" autocomplete="given-name"/>
+  <button type="button" class="<?= $uid ?>-btn <?= $uid ?>-v2btn" onclick="<?= $uid ?>v2name()">Continue <i class="fa-solid fa-arrow-right" style="font-size:0.85em;"></i></button>
+  <div class="<?= $uid ?>-v2incl">
+    <div>Included with your estimate</div>
+    <p><i class="fa-solid fa-check"></i> $1000 off Invisalign treatment</p>
+    <p><i class="fa-solid fa-check"></i> Free consultation + 3D iTero scan</p>
+    <p><i class="fa-solid fa-check"></i> Free retainers after treatment</p>
+  </div>
+  <p class="<?= $uid ?>-v2fine"><i class="fa-regular fa-clock"></i> Two quick fields. No account needed.</p>
+</div>
+<?php       }
+            elseif ( $v2 && $type === 'v2_phone' ) { ?>
+<div class="<?= $uid ?>-v2">
+  <div class="<?= $uid ?>-backrow"><button type="button" class="<?= $uid ?>-ghost" onclick="<?= $uid ?>go(<?= $i - 1 ?>)"><i class="fa-solid fa-arrow-left" style="font-size:0.8em;"></i> Go back</button></div>
+  <h2>Where should we text your estimate<span class="<?= $uid ?>-v2fnwrap">, <span class="<?= $uid ?>-v2fname"></span></span>?</h2>
+  <label class="<?= $uid ?>-v2lbl" for="<?= $uid ?>-v2ph">Mobile number</label>
+  <div id="<?= $uid ?>-v2phwrap"><div class="<?= $uid ?>-v2tel"><span>CA +1</span><input id="<?= $uid ?>-v2ph" type="text" inputmode="tel" autocomplete="tel-national" placeholder="(519) 555-0123" maxlength="16"/></div></div>
+  <div id="<?= $uid ?>-v2emwrap" style="display:none;"><label class="<?= $uid ?>-v2lbl" for="<?= $uid ?>-v2em" style="margin-top:0;">Email (optional)</label><input id="<?= $uid ?>-v2em" type="email" class="<?= $uid ?>-input" placeholder="jane@example.com" autocomplete="email"/></div>
+  <button type="button" class="<?= $uid ?>-btn <?= $uid ?>-v2btn" onclick="<?= $uid ?>v2phone()"><i class="fa-regular fa-comment"></i> Text Me My Estimate</button>
+  <p class="<?= $uid ?>-v2fine"><i class="fa-solid fa-lock"></i> We'll text your estimate once. No spam. Reply STOP anytime.</p>
+  <button type="button" id="<?= $uid ?>-v2emlink" class="<?= $uid ?>-v2link" onclick="<?= $uid ?>v2email()">+ Also email me a copy (optional)</button>
+  <?php if ( $v2_docs !== '' || $atts['address'] !== '' ): ?>
+  <div class="<?= $uid ?>-v2doc">
+    <?php if ( $v2_docs !== '' ): ?>
+    <div class="top"><div class="<?= $uid ?>-v2av"><?php foreach ( array_slice( $v2_inits, 0, 3 ) as $in ) echo '<em>' . esc_html( $in ) . '</em>'; ?></div><div><b><?= esc_html( $v2_docs ) ?></b><small>will review your answers</small></div></div>
+    <?php endif; ?>
+    <?php if ( $atts['address'] !== '' ): ?><p><i class="fa-solid fa-location-dot"></i> <?= esc_html( $atts['address'] ) ?></p><?php endif; ?>
+    <p><i class="fa-solid fa-check"></i> iTero 3D scanner on-site</p>
+  </div>
+  <?php endif; ?>
+</div>
+<?php       }
+            elseif ( $v2 && $type === 'v2_done' ) {
+                $short = preg_replace( '/\s+(Dentistry|Dental.*|Family Dental.*)$/i', '', $v2_clinic ); ?>
+<div class="<?= $uid ?>-v2">
+  <div class="<?= $uid ?>-v2donehd"><div class="ok"><i class="fa-solid fa-check"></i></div><h2>Your estimate is on its way<span class="<?= $uid ?>-v2fnwrap">, <span class="<?= $uid ?>-v2fname"></span></span></h2></div>
+  <p class="<?= $uid ?>-v2sub">Check your messages. It'll arrive within a minute from <?= esc_html( $v2_clinic ) ?> at <?= esc_html( $v2_sms ) ?>.</p>
+  <h3>While you wait, see real <?= esc_html( $short ) ?> results</h3>
+  <div class="<?= $uid ?>-v2ba"><div class="pics"><div><em>Before</em></div><div><em>After</em></div></div><div class="cap">[Case 1] Crowding &middot; [X] months with Invisalign</div></div>
+  <div class="<?= $uid ?>-v2ba"><div class="pics"><div><em>Before</em></div><div><em>After</em></div></div><div class="cap">[Case 2] Gaps &middot; [X] months with Invisalign</div></div>
+  <a class="<?= $uid ?>-btn <?= $uid ?>-v2btn" href="<?= esc_url( $atts['results_url'] !== '' ? $atts['results_url'] : '#' ) ?>">See all before &amp; afters <i class="fa-solid fa-arrow-right" style="font-size:0.85em;"></i></a>
+  <a class="<?= $uid ?>-v2call" href="<?= $atts['phone'] !== '' ? esc_url( 'tel:' . preg_replace( '/[^0-9+]/', '', $atts['phone'] ) ) : '#' ?>"><i class="fa-solid fa-phone"></i> Questions? Call <?= esc_html( $v2_phone ) ?></a>
+</div>
+<?php       }
+
             echo '</div>'; // close step
         endforeach; ?>
 
@@ -8452,7 +8628,7 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
 
     /* ── Conversion tracking ── */
     var _cfgSidAligner = sessionStorage.getItem('cfg_sid_aligner') || (function(){ var id=Math.random().toString(36).slice(2)+Date.now().toString(36); sessionStorage.setItem('cfg_sid_aligner',id); return id; })();
-    function cfgTrAligner(ev,sk){ var fd=new FormData(); fd.append('action','cfg_track'); fd.append('form_type','aligner'); fd.append('event_type',ev); fd.append('step_key',sk||''); fd.append('session_id',_cfgSidAligner); fd.append('page_id',<?= cfg_page_id_js() ?>); fd.append('page_url',location.href.split('#')[0]); fetch(ajaxUrl,{method:'POST',body:fd}).catch(function(){}); }
+    function cfgTrAligner(ev,sk){ if(<?= $v2 ? 'true' : 'false' ?>) return; /* v2 preview records nothing */ var fd=new FormData(); fd.append('action','cfg_track'); fd.append('form_type','aligner'); fd.append('event_type',ev); fd.append('step_key',sk||''); fd.append('session_id',_cfgSidAligner); fd.append('page_id',<?= cfg_page_id_js() ?>); fd.append('page_url',location.href.split('#')[0]); fetch(ajaxUrl,{method:'POST',body:fd}).catch(function(){}); }
     if (!sessionStorage.getItem('cfg_v_aligner')) { sessionStorage.setItem('cfg_v_aligner','1'); cfgTrAligner('view',''); }
     var _cfgAlgStarted=false;
 
@@ -8473,6 +8649,7 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
         if (!_cfgAlgStarted && n > 0) { _cfgAlgStarted=true; cfgTrAligner('start','step_0'); }
         if (n > 0) { var _sk = steps[n] ? (steps[n].dataset.key||('step_'+n)) : ('step_'+n); cfgTrAligner('step',_sk); }
         cur=n;
+        if(steps[cur] && steps[cur].dataset.type==='v2_results') v2Results();
         slider.style.transform='translateX(-'+(cur*100)+'%)';
         updateProg();
         updateSidebar();
@@ -8485,6 +8662,9 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
         var ctr=document.getElementById(uid+'-counter');
         if(cur===0){ if(bar) bar.style.width='0%'; if(ctr) ctr.textContent=''; return; }
         var pct=Math.round((cur/(total-1))*100);
+        var _v2l={v2_results:'Your results',v2_name:'Almost done',v2_phone:'Last step',v2_done:'Done'};
+        var _t=steps[cur]?steps[cur].dataset.type:'';
+        if(_v2l[_t]){ if(bar) bar.style.width=pct+'%'; if(ctr) ctr.textContent=_v2l[_t]; return; }
         if(bar) bar.style.width=pct+'%';
         if(ctr) ctr.textContent='Step '+cur+' of '+(total-1);
     }
@@ -8526,6 +8706,69 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
         card.classList.add('alg-sel');
         if(key){ if(answerOrder.indexOf(key)<0) answerOrder.push(key); answers[key]=card.dataset.value; }
         setTimeout(function(){ goTo(cur+1); }, 400);
+    };
+
+    /* ── v2 ending (preview only: nothing is saved or sent) ── */
+    function v2Set(k,v){ wrap.querySelectorAll('[data-v2="'+k+'"]').forEach(function(el){ el.textContent=v; }); }
+    function v2Results(){
+        var al=answers.teeth_alignment||'', bi=answers.bite_issues||'';
+        var noBite=(!bi||/none/i.test(bi));
+        v2Set('teeth_alignment', al||'\u2014');
+        v2Set('bite_issues', noBite?'No bite issues':bi);
+        v2Set('prev_orthodontic', answers.prev_orthodontic==='Yes'?'Yes':'None');
+        v2Set('dental_work', answers.dental_work==='Yes'?'Yes':'None');
+        var lvl=/very/i.test(al)?2:(/moderate/i.test(al)?1:0);
+        if(!noBite) lvl=Math.min(2,lvl+1);
+        var cs=[['Mild','4\u20138 months'],['Moderate','9\u201314 months'],['Complex','15\u201324 months']][lvl];
+        v2Set('case',cs[0]); v2Set('months',cs[1]);
+    }
+    function v2Err(el,msg){
+        var box=el.closest('#'+uid+'-v2phwrap')||el;
+        box.classList.add(uid+'-v2err');
+        var m=box.nextElementSibling;
+        if(!m||!m.classList.contains(uid+'-v2msg')){ m=document.createElement('span'); m.className=uid+'-v2msg'; box.parentNode.insertBefore(m,box.nextSibling); }
+        m.textContent=msg;
+        box.classList.remove('cfg-shake'); void box.offsetWidth; box.classList.add('cfg-shake');
+        try{ el.focus(); }catch(e){}
+        setH();
+    }
+    function v2Clear(el){
+        var box=el.closest('#'+uid+'-v2phwrap')||el;
+        box.classList.remove(uid+'-v2err');
+        var m=box.nextElementSibling; if(m&&m.classList.contains(uid+'-v2msg')){ m.remove(); setH(); }
+    }
+    var v2fn=document.getElementById(uid+'-v2fn'), v2ph=document.getElementById(uid+'-v2ph'), v2em=document.getElementById(uid+'-v2em');
+    wrap.querySelectorAll('.'+uid+'-v2fnwrap').forEach(function(w){ w.style.display='none'; });
+    if(v2fn){
+        v2fn.addEventListener('input',function(){ v2Clear(v2fn); });
+        v2fn.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); window[uid+'v2name'](); } });
+    }
+    if(v2ph){
+        v2ph.addEventListener('input',function(){
+            v2Clear(v2ph);
+            var d=v2ph.value.replace(/\D/g,''); if(d.length===11&&d.charAt(0)==='1') d=d.slice(1); d=d.slice(0,10);
+            v2ph.value = d.length>6 ? '('+d.slice(0,3)+') '+d.slice(3,6)+'-'+d.slice(6) : d.length>3 ? '('+d.slice(0,3)+') '+d.slice(3) : d;
+        });
+        v2ph.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); window[uid+'v2phone'](); } });
+    }
+    if(v2em) v2em.addEventListener('input',function(){ v2Clear(v2em); });
+    window[uid+'v2name']=function(){
+        var v=v2fn.value.trim();
+        if(!v){ v2Err(v2fn,'Please enter your first name.'); return; }
+        wrap.querySelectorAll('.'+uid+'-v2fname').forEach(function(sp){ sp.textContent=v; });
+        wrap.querySelectorAll('.'+uid+'-v2fnwrap').forEach(function(w){ w.style.display=''; });
+        goTo(cur+1);
+    };
+    window[uid+'v2phone']=function(){
+        var d=v2ph.value.replace(/\D/g,'');
+        if(d.length!==10){ v2Err(v2ph,'Please enter a 10-digit mobile number.'); return; }
+        if(v2em && document.getElementById(uid+'-v2emwrap').style.display!=='none' && v2em.value.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v2em.value.trim())){ v2Err(v2em,'Please enter a valid email address.'); return; }
+        goTo(cur+1); // preview: no request is made
+    };
+    window[uid+'v2email']=function(){
+        document.getElementById(uid+'-v2emwrap').style.display='';
+        var l=document.getElementById(uid+'-v2emlink'); if(l) l.style.display='none';
+        setH(); try{ v2em.focus(); }catch(e){}
     };
 
     var form=document.getElementById(uid+'-form');
