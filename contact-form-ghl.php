@@ -3,7 +3,7 @@
  * Plugin Name: Contact Form + GoHighLevel
  * Plugin URI: https://upwork.com/freelancers/adelsherif8
  * Description: Fully customizable contact form with GoHighLevel CRM integration. Use shortcode [contact_form_ghl].
- * Version:     2.6.48
+ * Version:     2.6.49
  * Author:      Adel Emad
  * Author URI:  https://upwork.com/freelancers/adelsherif8
  * License:     GPL-2.0+
@@ -282,6 +282,17 @@ function cfg_defaults() {
         'alg_an_lbl_landing'      => 'Marketing page visit (came from landing page)',
         'alg_an_lbl_view'         => 'Visitor reached the aligner quiz page',
         'alg_an_lbl_complete'     => 'Submitted form (became a lead)',
+        // New lead-capture ending — only used by [aligner_form_ghl ending="v2"]
+        'alg_v2_case_map'         => "Generally straight | Mild | 3–6 months\nSlightly crowded | Mild | 6–9 months\nGaps between teeth | Mild | 6–9 months\nModerately crowded | Moderate | 9–14 months\nVery crowded | Complex | 12–18 months",
+        'alg_v2_bite_case'        => 'Moderate | 9–14 months',
+        'alg_v2_included'         => "\$1000 off Invisalign treatment\nFree consultation + 3D iTero scan\nFree retainers after treatment",
+        'alg_v2_phone_note'       => "We'll text your estimate once. No spam. Reply STOP anytime.",
+        'alg_v2_doctors'          => '',
+        'alg_v2_address'          => '',
+        'alg_v2_trust'            => 'iTero 3D scanner on-site',
+        'alg_v2_sms_number'       => '',
+        'alg_v2_cases'            => '',
+        'alg_v2_gallery_url'      => '',
 
         // ── Implant Cost Estimator ────────────────────────────────────────
         'imp_landing_pages'    => [],
@@ -2557,7 +2568,7 @@ function cfg_sanitize( $input ) {
         'custom_font_url','success_redirect_url',
         'bm_card1_btn_url','bm_card2_btn_url','bm_card3_btn_url','bm_card4_btn_url','bm_cta_btn1_url','bm_cta_btn2_url',
         'ty_social_url','ty_image_url','alg_success_url','imp_success_url','imp_cta_book_url',
-        'imp_intro_btn_url','imp_contact_btn_url','imp_contact_btn2_url',
+        'imp_intro_btn_url','imp_contact_btn_url','imp_contact_btn2_url','alg_v2_gallery_url',
     ];
     $color_fields = [
         'hero_bg_color','hero_heading_color','hero_subtext_color',
@@ -2573,6 +2584,7 @@ function cfg_sanitize( $input ) {
         'imp_intro_subtitle','imp_intro_bullets','imp_financing_text','imp_disclaimer','imp_result_subtitle','imp_contact_subtitle','imp_no_price_subtitle',
         'imp_offer_subtext','imp_offer_bullets',
         'imp_contact_consent_text',
+        'alg_v2_case_map','alg_v2_included','alg_v2_cases',
     ];
     $bool_fields = [
         'show_hero','req_first_name','req_last_name','req_email','req_phone',
@@ -3651,6 +3663,54 @@ function cfg_settings_page() {
                     <input type="text" name="<?= CFG_OPTION ?>[alg_an_lbl_complete]" value="<?= esc_attr( $s['alg_an_lbl_complete'] ?? '' ) ?>" placeholder="Submitted form (became a lead)"/>
                 </div>
                 <span class="cfg-desc">Rename the meta funnel rows shown at the top/bottom of the Aligner Quiz analytics tab. The individual question rows in the funnel are derived from your question editor below and update automatically.</span>
+            </div>
+        </div>
+
+        <div class="cfg-section-title" style="margin-top:24px;">New Lead Capture Ending <span style="font-weight:400;color:#9ca3af;font-size:12px;">— only shown on pages using <code>[aligner_form_ghl ending="v2"]</code></span></div>
+        <p class="cfg-desc">Replaces the Limited Time Offer + Contact steps with: results preview → first name → mobile number → confirmation. Questions, colours and the clinic phone come from the settings above.</p>
+        <div class="cfg-grid">
+            <div class="cfg-field cfg-full">
+                <label>Case type &amp; treatment time by alignment answer</label>
+                <textarea name="<?= CFG_OPTION ?>[alg_v2_case_map]" rows="5" style="font-family:monospace;font-size:12px;"><?= esc_textarea( $s['alg_v2_case_map'] ?? '' ) ?></textarea>
+                <span class="cfg-desc">One per line: <code>Alignment answer | Case type | Treatment time</code>. Shown on the results screen.</span>
+            </div>
+            <div class="cfg-field">
+                <label>When a bite issue is picked (and the case above is Mild)</label>
+                <input type="text" name="<?= CFG_OPTION ?>[alg_v2_bite_case]" value="<?= esc_attr( $s['alg_v2_bite_case'] ?? '' ) ?>" placeholder="Moderate | 9–14 months"/>
+            </div>
+            <div class="cfg-field cfg-full">
+                <label>"Included with your estimate" list (first-name screen)</label>
+                <textarea name="<?= CFG_OPTION ?>[alg_v2_included]" rows="3"><?= esc_textarea( $s['alg_v2_included'] ?? '' ) ?></textarea>
+            </div>
+            <div class="cfg-field cfg-full">
+                <label>Note under the "Text Me My Estimate" button</label>
+                <input type="text" name="<?= CFG_OPTION ?>[alg_v2_phone_note]" value="<?= esc_attr( $s['alg_v2_phone_note'] ?? '' ) ?>"/>
+            </div>
+            <div class="cfg-field">
+                <label>Doctors (trust card on the phone screen)</label>
+                <input type="text" name="<?= CFG_OPTION ?>[alg_v2_doctors]" value="<?= esc_attr( $s['alg_v2_doctors'] ?? '' ) ?>" placeholder="Dr. Jane Smith &amp; Dr. John Doe"/>
+            </div>
+            <div class="cfg-field">
+                <label>Address line (trust card)</label>
+                <input type="text" name="<?= CFG_OPTION ?>[alg_v2_address]" value="<?= esc_attr( $s['alg_v2_address'] ?? '' ) ?>" placeholder="123 Main St, City · Free parking"/>
+            </div>
+            <div class="cfg-field">
+                <label>Extra trust line (trust card)</label>
+                <input type="text" name="<?= CFG_OPTION ?>[alg_v2_trust]" value="<?= esc_attr( $s['alg_v2_trust'] ?? '' ) ?>"/>
+            </div>
+            <div class="cfg-field">
+                <label>SMS number the estimate is texted from</label>
+                <input type="text" name="<?= CFG_OPTION ?>[alg_v2_sms_number]" value="<?= esc_attr( $s['alg_v2_sms_number'] ?? '' ) ?>" placeholder="(555) 555-5555"/>
+                <span class="cfg-desc">Shown on the confirmation screen. Leave empty to hide.</span>
+            </div>
+            <div class="cfg-field cfg-full">
+                <label>Before &amp; after cases (confirmation screen)</label>
+                <textarea name="<?= CFG_OPTION ?>[alg_v2_cases]" rows="3" style="font-family:monospace;font-size:12px;"><?= esc_textarea( $s['alg_v2_cases'] ?? '' ) ?></textarea>
+                <span class="cfg-desc">One per line: <code>Before image URL | After image URL | Caption</code> (up to 2 are shown).</span>
+            </div>
+            <div class="cfg-field">
+                <label>"See all before &amp; afters" link</label>
+                <input type="text" name="<?= CFG_OPTION ?>[alg_v2_gallery_url]" value="<?= esc_attr( $s['alg_v2_gallery_url'] ?? '' ) ?>" placeholder="/before-after/"/>
             </div>
         </div>
 
@@ -8110,6 +8170,35 @@ function cfg_aligner_shortcode( $atts = [] ) {
         foreach ( [ 'v2_results', 'v2_name', 'v2_phone', 'v2_done' ] as $vt ) $steps[] = [ 'type' => $vt ];
         $v2_clinic = get_bloginfo( 'name' );
         $v2_phone  = trim( $s['phone_number'] ?? '' );
+        $v2_split  = function ( $line ) { return array_map( 'trim', explode( '|', $line ) ); };
+        $v2_lines  = function ( $txt ) { return array_values( array_filter( array_map( 'trim', explode( "\n", (string) $txt ) ) ) ); };
+        // Case type / treatment time per alignment answer (Aligner settings → New Lead Capture Ending)
+        $v2_cases_js = [];
+        foreach ( $v2_lines( $s['alg_v2_case_map'] ?? '' ) as $ln ) {
+            $p = $v2_split( $ln );
+            if ( count( $p ) >= 3 && $p[0] !== '' ) $v2_cases_js[ strtolower( $p[0] ) ] = [ $p[1], $p[2] ];
+        }
+        $v2_bite = $v2_split( $s['alg_v2_bite_case'] ?? '' );
+        $v2_bite_js = ( count( $v2_bite ) >= 2 && $v2_bite[0] !== '' ) ? [ $v2_bite[0], $v2_bite[1] ] : null;
+        $v2_incl = $v2_lines( $s['alg_v2_included'] ?? '' );
+        if ( $v2_incl ) $v2_bullets = $v2_incl;
+        $v2_note    = trim( $s['alg_v2_phone_note'] ?? '' );
+        $v2_docs    = trim( $s['alg_v2_doctors'] ?? '' );
+        $v2_addr    = trim( $s['alg_v2_address'] ?? '' );
+        $v2_trust   = trim( $s['alg_v2_trust'] ?? '' );
+        $v2_sms     = trim( $s['alg_v2_sms_number'] ?? '' );
+        $v2_gallery = trim( $s['alg_v2_gallery_url'] ?? '' );
+        $v2_ba = [];
+        foreach ( $v2_lines( $s['alg_v2_cases'] ?? '' ) as $ln ) {
+            $p = $v2_split( $ln );
+            if ( count( $p ) >= 2 && $p[0] !== '' && $p[1] !== '' ) $v2_ba[] = [ $p[0], $p[1], $p[2] ?? '' ];
+        }
+        $v2_ba = array_slice( $v2_ba, 0, 2 );
+        $v2_inits = [];
+        foreach ( preg_split( '/\s*(?:&|,|\band\b)\s*/', $v2_docs ) as $dn ) {
+            $w = array_values( array_filter( preg_split( '/\s+/', preg_replace( '/^Dr\.?\s*/i', '', trim( $dn ) ) ) ) );
+            if ( $w ) $v2_inits[] = strtoupper( mb_substr( $w[0], 0, 1 ) . ( count( $w ) > 1 ? mb_substr( end( $w ), 0, 1 ) : '' ) );
+        }
     }
     $font   = cfg_font_setup( $s );
     $accent = sanitize_hex_color( $s['alg_accent_color'] ?? '#C9A84C' ) ?: '#C9A84C';
@@ -8132,6 +8221,9 @@ function cfg_aligner_shortcode( $atts = [] ) {
 
     if ( ! empty( $font['url'] ) ) {
         echo '<link rel="stylesheet" href="' . esc_url( $font['url'] ) . '">';
+    }
+    if ( $v2 ) {
+        echo '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Nunito:wght@700;800&display=swap">';
     }
 
     $alg_tp = floatval( $s['alg_page_top_padding']    ?? 3 ) . 'rem';
@@ -8230,10 +8322,22 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
     $mc     = esc_attr( $s['muted_color'] );
     $bc     = esc_attr( $s['border_color'] ); ?>
 /* ── v2 ending (preview) ── */
+#<?= $uid ?>-wrap.<?= $uid ?>-v2mode #<?= $uid ?>-topbar{border-bottom:none;padding:1rem 0 0;}
+#<?= $uid ?>-wrap.<?= $uid ?>-v2mode #<?= $uid ?>-topbar-inner{flex-wrap:wrap;gap:0.7rem 1rem;}
+#<?= $uid ?>-wrap.<?= $uid ?>-v2mode #<?= $uid ?>-counter{order:2;margin-left:auto;text-transform:none;letter-spacing:0;font-size:0.8rem;font-weight:600;color:<?= $mc ?>;font-family:Montserrat,sans-serif;}
+#<?= $uid ?>-wrap.<?= $uid ?>-v2mode #<?= $uid ?>-prog-wrap{order:3;flex:0 0 100%;height:4px;background:#e5e7eb;}
+#<?= $uid ?>-wrap.<?= $uid ?>-v2mode #<?= $uid ?>-prog-bar{background:<?= $v2btn ?>;}
+#<?= $uid ?>-wrap.<?= $uid ?>-v2mode #<?= $uid ?>-trust{display:none;}
+#<?= $uid ?>-wrap.<?= $uid ?>-v2end #<?= $uid ?>-topbar-inner{max-width:480px;padding:0 1.25rem;}
+#<?= $uid ?>-wrap.<?= $uid ?>-v2end #<?= $uid ?>-sidebar{display:none;}
+#<?= $uid ?>-wrap.<?= $uid ?>-v2end #<?= $uid ?>-grid{grid-template-columns:minmax(0,1fr)!important;max-width:480px;padding:1.5rem 1.25rem 3rem;}
+.<?= $uid ?>-v2{font-family:Montserrat,sans-serif;color:#374151;}
+.<?= $uid ?>-v2 .<?= $uid ?>-ghost{font-family:Montserrat,sans-serif!important;font-size:0.8rem!important;}
+.<?= $uid ?>-v2ba .pics div img{width:100%;height:100%;object-fit:cover;display:block;}
 #<?= $uid ?>-v2banner{background:#fff7ed;color:#9a3412;font-size:12px;font-weight:600;text-align:center;padding:6px 12px;border-bottom:1px solid #fed7aa;}
-#<?= $uid ?>-brand{font-weight:800;font-size:0.95rem;color:<?= $v2dark ?>;white-space:nowrap;flex-shrink:0;letter-spacing:-0.01em;}
+#<?= $uid ?>-brand{font-family:Nunito,sans-serif;font-weight:800;font-size:1rem;color:<?= $v2dark ?>;white-space:nowrap;flex-shrink:0;letter-spacing:-0.01em;}
 #<?= $uid ?>-brand span{color:<?= $v2btn ?>;}
-.<?= $uid ?>-v2 h2{font-size:clamp(1.45rem,3.6vw,2rem);font-weight:800;color:<?= $tc ?>;margin:0 0 0.6rem;line-height:1.22;letter-spacing:-0.02em;}
+.<?= $uid ?>-v2 h2{font-family:Nunito,sans-serif;font-size:26px;font-weight:800;color:#111827;margin:0 0 0.6rem;line-height:1.2;letter-spacing:0;}
 .<?= $uid ?>-v2pill{display:inline-flex;align-items:center;gap:0.4rem;background:<?= $v2tint ?>;color:<?= $v2dark ?>;border-radius:99px;padding:0.3rem 0.8rem;font-size:0.75rem;font-weight:700;margin-bottom:1rem;}
 .<?= $uid ?>-v2sub{color:<?= $mc ?>;font-size:0.92rem;margin:0 0 1.1rem;line-height:1.6;}
 .<?= $uid ?>-v2sum{display:grid;grid-template-columns:1fr 1fr;gap:0.9rem 1rem;border:1px solid <?= $bc ?>;border-radius:10px;padding:1rem 1.1rem;margin-bottom:0.9rem;}
@@ -8286,7 +8390,7 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
 </style>
 <?php if ( ! empty( $s['alg_hide_page_header'] ) ): ?><style>header,#masthead,.site-header,.header-wrap,.header-main,[role="banner"]{display:none!important;}</style><?php endif; ?>
 
-<div id="<?= $uid ?>-wrap">
+<div id="<?= $uid ?>-wrap"<?= $v2 ? ' class="' . $uid . '-v2mode"' : '' ?>>
   <?php if ( $v2 ): ?><div id="<?= $uid ?>-v2banner">Preview &middot; nothing entered here is saved or sent</div><?php endif; ?>
   <div id="<?= $uid ?>-topbar">
     <div id="<?= $uid ?>-topbar-inner">
@@ -8457,6 +8561,10 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
     <div><span>Past ortho</span><b data-v2="prev_orthodontic">&mdash;</b></div>
     <div><span>Dental work</span><b data-v2="dental_work">&mdash;</b></div>
   </div>
+  <div class="<?= $uid ?>-v2stats" data-v2="stats">
+    <div class="<?= $uid ?>-v2stat"><span>Case type</span><b data-v2="case">&mdash;</b></div>
+    <div class="<?= $uid ?>-v2stat"><span>Estimated treatment</span><b data-v2="months">&mdash;</b></div>
+  </div>
   <div class="<?= $uid ?>-v2promo"><div class="ic"><i class="fa-solid fa-tag"></i></div><div><b>Your exact price + $1000 certificate</b><small>Ready now. We'll text it to you in seconds.</small></div></div>
   <button type="button" class="<?= $uid ?>-btn <?= $uid ?>-v2btn" onclick="<?= $uid ?>go(<?= $i + 1 ?>)">Get My Price + $1000 Off <i class="fa-solid fa-arrow-right" style="font-size:0.85em;"></i></button>
   <p class="<?= $uid ?>-v2fine">An online guide, not a diagnosis. A dentist confirms your plan at your free 3D iTero scan.</p>
@@ -8467,7 +8575,7 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
   <div class="<?= $uid ?>-backrow"><button type="button" class="<?= $uid ?>-ghost" onclick="<?= $uid ?>go(<?= $i - 1 ?>)"><i class="fa-solid fa-arrow-left" style="font-size:0.8em;"></i> Back to results</button></div>
   <h2>Who should we prepare this estimate for?</h2>
   <label class="<?= $uid ?>-v2lbl" for="<?= $uid ?>-v2fn">First name</label>
-  <input id="<?= $uid ?>-v2fn" type="text" class="<?= $uid ?>-input" placeholder="Jane" autocomplete="given-name"/>
+  <input id="<?= $uid ?>-v2fn" type="text" class="<?= $uid ?>-input" placeholder="Jane" autocomplete="given-name" autocapitalize="words" enterkeyhint="next"/>
   <button type="button" class="<?= $uid ?>-btn <?= $uid ?>-v2btn" onclick="<?= $uid ?>v2name()">Continue <i class="fa-solid fa-arrow-right" style="font-size:0.85em;"></i></button>
   <?php if ( $v2_bullets ): ?><div class="<?= $uid ?>-v2incl">
     <div>Included with your estimate</div>
@@ -8481,23 +8589,37 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
   <div class="<?= $uid ?>-backrow"><button type="button" class="<?= $uid ?>-ghost" onclick="<?= $uid ?>go(<?= $i - 1 ?>)"><i class="fa-solid fa-arrow-left" style="font-size:0.8em;"></i> Go back</button></div>
   <h2>Where should we text your estimate<span class="<?= $uid ?>-v2fnwrap">, <span class="<?= $uid ?>-v2fname"></span></span>?</h2>
   <label class="<?= $uid ?>-v2lbl" for="<?= $uid ?>-v2ph">Mobile number</label>
-  <div id="<?= $uid ?>-v2phwrap"><div class="<?= $uid ?>-v2tel"><span>CA +1</span><input id="<?= $uid ?>-v2ph" type="text" inputmode="tel" autocomplete="tel-national" placeholder="(519) 555-0123" maxlength="16"/></div></div>
+  <div id="<?= $uid ?>-v2phwrap"><div class="<?= $uid ?>-v2tel"><span>CA +1</span><input id="<?= $uid ?>-v2ph" type="text" inputmode="tel" autocomplete="tel-national" placeholder="(519) 555-0123" maxlength="16" enterkeyhint="send"/></div></div>
   <div id="<?= $uid ?>-v2emwrap" style="display:none;"><label class="<?= $uid ?>-v2lbl" for="<?= $uid ?>-v2em" style="margin-top:0;">Email (optional)</label><input id="<?= $uid ?>-v2em" type="email" class="<?= $uid ?>-input" placeholder="jane@example.com" autocomplete="email"/></div>
   <button type="button" class="<?= $uid ?>-btn <?= $uid ?>-v2btn" onclick="<?= $uid ?>v2phone()"><i class="fa-regular fa-comment"></i> <?= esc_html( $v2_contact['btn_text'] ?? 'Text Me My Estimate' ) ?></button>
-  <?php if ( ( $v2_contact['consent_show'] ?? '0' ) === '1' && ! empty( $v2_contact['consent_text'] ) ): ?>
-  <p class="<?= $uid ?>-v2fine"><i class="fa-solid fa-lock"></i> <?= nl2br( esc_html( $v2_contact['consent_text'] ) ) ?></p>
-  <?php elseif ( ! empty( $v2_contact['subtitle'] ) ): ?>
-  <p class="<?= $uid ?>-v2fine"><i class="fa-solid fa-lock"></i> <?= esc_html( $v2_contact['subtitle'] ) ?></p>
-  <?php endif; ?>
+  <?php if ( $v2_note !== '' ): ?><p class="<?= $uid ?>-v2fine"><i class="fa-solid fa-lock"></i> <?= esc_html( $v2_note ) ?></p><?php endif; ?>
   <button type="button" id="<?= $uid ?>-v2emlink" class="<?= $uid ?>-v2link" onclick="<?= $uid ?>v2email()">+ Also email me a copy (optional)</button>
+  <?php if ( $v2_docs !== '' || $v2_addr !== '' || $v2_trust !== '' ): ?>
+  <div class="<?= $uid ?>-v2doc">
+    <?php if ( $v2_docs !== '' ): ?>
+    <div class="top"><div class="<?= $uid ?>-v2av"><?php foreach ( array_slice( $v2_inits, 0, 3 ) as $in ) echo '<em>' . esc_html( $in ) . '</em>'; ?></div><div><b><?= esc_html( $v2_docs ) ?></b><small>will review your answers</small></div></div>
+    <?php endif; ?>
+    <?php if ( $v2_addr !== '' ): ?><p><i class="fa-solid fa-location-dot"></i> <?= esc_html( $v2_addr ) ?></p><?php endif; ?>
+    <?php if ( $v2_trust !== '' ): ?><p><i class="fa-solid fa-check"></i> <?= esc_html( $v2_trust ) ?></p><?php endif; ?>
+  </div>
+  <?php endif; ?>
 </div>
 <?php       }
-            elseif ( $v2 && $type === 'v2_done' ) { ?>
+            elseif ( $v2 && $type === 'v2_done' ) {
+                $short = trim( preg_replace( '/\s+(Dentistry|Dental Centre|Dental Center|Dental Studio|Family Dental|Dental)$/i', '', $v2_clinic ) ); ?>
 <div class="<?= $uid ?>-v2">
   <div class="<?= $uid ?>-v2donehd"><div class="ok"><i class="fa-solid fa-check"></i></div><h2>Your estimate is on its way<span class="<?= $uid ?>-v2fnwrap">, <span class="<?= $uid ?>-v2fname"></span></span></h2></div>
-  <p class="<?= $uid ?>-v2sub">Check your messages. It'll arrive within a minute from <?= esc_html( $v2_clinic ) ?>.</p>
+  <p class="<?= $uid ?>-v2sub">Check your messages. It'll arrive within a minute from <?= esc_html( $v2_clinic ) ?><?= $v2_sms !== '' ? ' at ' . esc_html( $v2_sms ) : '' ?>.</p>
+  <?php if ( $v2_ba ): ?>
+  <h3>While you wait, see real <?= esc_html( $short ) ?> results</h3>
+  <?php foreach ( $v2_ba as $ba ): ?>
+  <div class="<?= $uid ?>-v2ba"><div class="pics"><div><img src="<?= esc_url( $ba[0] ) ?>" alt="Before" loading="lazy"/><em>Before</em></div><div><img src="<?= esc_url( $ba[1] ) ?>" alt="After" loading="lazy"/><em>After</em></div></div><?php if ( $ba[2] !== '' ): ?><div class="cap"><?= esc_html( $ba[2] ) ?></div><?php endif; ?></div>
+  <?php endforeach; endif; ?>
+  <?php if ( $v2_gallery !== '' ): ?>
+  <a class="<?= $uid ?>-btn <?= $uid ?>-v2btn" href="<?= esc_url( $v2_gallery ) ?>">See all before &amp; afters <i class="fa-solid fa-arrow-right" style="font-size:0.85em;"></i></a>
+  <?php endif; ?>
   <?php if ( $v2_phone !== '' ): ?>
-  <a class="<?= $uid ?>-btn <?= $uid ?>-v2btn" href="<?= esc_url( 'tel:' . preg_replace( '/[^0-9+]/', '', $v2_phone ) ) ?>"><i class="fa-solid fa-phone"></i> Questions? Call <?= esc_html( $v2_phone ) ?></a>
+  <a class="<?= $uid ?>-v2call" href="<?= esc_url( 'tel:' . preg_replace( '/[^0-9+]/', '', $v2_phone ) ) ?>"><i class="fa-solid fa-phone"></i> Questions? Call <?= esc_html( $v2_phone ) ?></a>
   <?php endif; ?>
 </div>
 <?php       }
@@ -8628,6 +8750,10 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
         if (n > 0) { var _sk = steps[n] ? (steps[n].dataset.key||('step_'+n)) : ('step_'+n); cfgTrAligner('step',_sk); }
         cur=n;
         if(steps[cur] && steps[cur].dataset.type==='v2_results') v2Results();
+        if(steps[cur] && (steps[cur].dataset.type==='v2_name'||steps[cur].dataset.type==='v2_phone')){
+            var _fi=document.getElementById(uid+(steps[cur].dataset.type==='v2_name'?'-v2fn':'-v2ph'));
+            setTimeout(function(){ try{ _fi.focus({preventScroll:true}); }catch(e){} }, 460);
+        }
         slider.style.transform='translateX(-'+(cur*100)+'%)';
         updateProg();
         updateSidebar();
@@ -8638,10 +8764,11 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
     function updateProg(){
         var bar=document.getElementById(uid+'-prog-bar');
         var ctr=document.getElementById(uid+'-counter');
-        if(cur===0){ if(bar) bar.style.width='0%'; if(ctr) ctr.textContent=''; return; }
+        if(cur===0){ wrap.classList.remove(uid+'-v2end'); if(bar) bar.style.width='0%'; if(ctr) ctr.textContent=''; return; }
         var pct=Math.round((cur/(total-1))*100);
         var _v2l={v2_results:'Your results',v2_name:'Almost done',v2_phone:'Last step',v2_done:'Done'};
         var _t=steps[cur]?steps[cur].dataset.type:'';
+        wrap.classList.toggle(uid+'-v2end', !!_v2l[_t]);
         if(_v2l[_t]){ if(bar) bar.style.width=pct+'%'; if(ctr) ctr.textContent=_v2l[_t]; return; }
         if(bar) bar.style.width=pct+'%';
         if(ctr) ctr.textContent='Step '+cur+' of '+(total-1);
@@ -8695,6 +8822,11 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
         v2Set('bite_issues', noBite?'No bite issues':bi);
         v2Set('prev_orthodontic', answers.prev_orthodontic==='Yes'?'Yes':'None');
         v2Set('dental_work', answers.dental_work==='Yes'?'Yes':'None');
+        var map=<?= $v2 ? wp_json_encode( $v2_cases_js ?: new stdClass() ) : '{}' ?>, bite=<?= $v2 ? wp_json_encode( $v2_bite_js ) : 'null' ?>;
+        var c=map[al.toLowerCase()]||null;
+        if(c && !noBite && bite && /^mild$/i.test(c[0])) c=bite;
+        var st=wrap.querySelector('[data-v2="stats"]');
+        if(c){ v2Set('case',c[0]); v2Set('months',c[1]); if(st) st.style.display=''; } else if(st){ st.style.display='none'; }
     }
     function v2Err(el,msg){
         var box=el.closest('#'+uid+'-v2phwrap')||el;
