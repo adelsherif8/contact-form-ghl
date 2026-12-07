@@ -1,6 +1,6 @@
 {
   "name": "contact-form-ghl",
-  "version": "2.6.53",
+  "version": "2.6.54",
   "description": "WordPress plugin: Contact Form + GoHighLevel integration",
   "scripts": {
     "release": "node release.js"
