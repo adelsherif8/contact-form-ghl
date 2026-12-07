@@ -3,7 +3,7 @@
  * Plugin Name: Contact Form + GoHighLevel
  * Plugin URI: https://upwork.com/freelancers/adelsherif8
  * Description: Fully customizable contact form with GoHighLevel CRM integration. Use shortcode [contact_form_ghl].
- * Version:     2.6.51
+ * Version:     2.6.52
  * Author:      Adel Emad
  * Author URI:  https://upwork.com/freelancers/adelsherif8
  * License:     GPL-2.0+
@@ -8392,7 +8392,7 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
 #<?= $uid ?>-brand{font-family:Nunito,sans-serif;font-weight:800;font-size:1rem;color:<?= $v2dark ?>;white-space:nowrap;flex-shrink:0;letter-spacing:-0.01em;}
 #<?= $uid ?>-brand span{color:<?= $v2btn ?>;}
 .<?= $uid ?>-v2 h2{font-family:Nunito,sans-serif;font-size:26px;font-weight:800;color:#111827;margin:0 0 0.6rem;line-height:1.2;letter-spacing:0;}
-.<?= $uid ?>-v2pill{display:inline-flex;align-items:center;gap:0.4rem;background:<?= $v2tint ?>;color:<?= $v2dark ?>;border-radius:99px;padding:0.3rem 0.8rem;font-size:0.75rem;font-weight:700;margin-bottom:1rem;}
+.<?= $uid ?>-v2pill{align-self:flex-start;display:inline-flex;align-items:center;gap:0.4rem;background:<?= $v2tint ?>;color:<?= $v2dark ?>;border-radius:99px;padding:0.3rem 0.8rem;font-size:0.75rem;font-weight:700;margin-bottom:1rem;}
 .<?= $uid ?>-v2sub{color:#4b5563;font-size:0.92rem;margin:0 0 1.1rem;line-height:1.6;}
 .<?= $uid ?>-v2sum{display:grid;grid-template-columns:1fr 1fr;gap:0.9rem 1rem;border:1px solid <?= $bc ?>;border-radius:10px;padding:1rem 1.1rem;margin-bottom:0.9rem;}
 .<?= $uid ?>-v2sum span,.<?= $uid ?>-v2stat span{display:block;font-size:0.68rem;font-weight:700;letter-spacing:0.07em;text-transform:uppercase;color:<?= $mc ?>;margin-bottom:0.15rem;}
