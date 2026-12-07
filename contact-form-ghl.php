@@ -3,7 +3,7 @@
  * Plugin Name: Contact Form + GoHighLevel
  * Plugin URI: https://upwork.com/freelancers/adelsherif8
  * Description: Fully customizable contact form with GoHighLevel CRM integration. Use shortcode [contact_form_ghl].
- * Version:     2.6.52
+ * Version:     2.6.53
  * Author:      Adel Emad
  * Author URI:  https://upwork.com/freelancers/adelsherif8
  * License:     GPL-2.0+
@@ -8346,6 +8346,8 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
     $mc     = esc_attr( $s['muted_color'] );
     $bc     = esc_attr( $s['border_color'] ); ?>
 /* ── v2 ending (preview) ── */
+/* Full-bleed: break out of the theme's boxed content area */
+#<?= $uid ?>-wrap.<?= $uid ?>-v2mode{width:100vw!important;max-width:100vw!important;margin-left:calc(50% - 50vw)!important;margin-right:calc(50% - 50vw)!important;}
 #<?= $uid ?>-wrap.<?= $uid ?>-v2mode #<?= $uid ?>-topbar{border-bottom:none;padding:1rem 0 0;}
 #<?= $uid ?>-wrap.<?= $uid ?>-v2mode #<?= $uid ?>-topbar-inner{flex-wrap:wrap;gap:0.7rem 1rem;}
 #<?= $uid ?>-wrap.<?= $uid ?>-v2mode #<?= $uid ?>-counter{order:2;margin-left:auto;text-transform:none;letter-spacing:0;font-size:0.8rem;font-weight:600;color:<?= $mc ?>;font-family:Montserrat,sans-serif;}
@@ -8365,9 +8367,9 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
 }
 /* Desktop: form on the left, offer / trust / results on the right */
 @media(min-width:900px){
-  #<?= $uid ?>-wrap.<?= $uid ?>-v2end #<?= $uid ?>-grid{max-width:1040px;padding:2.75rem 2rem 4rem;}
-  #<?= $uid ?>-wrap.<?= $uid ?>-v2end #<?= $uid ?>-topbar-inner{max-width:1040px;padding:0 2rem;}
-  .<?= $uid ?>-v2{display:grid;grid-template-columns:minmax(0,1fr) 380px;column-gap:3.5rem;align-items:start;}
+  #<?= $uid ?>-wrap.<?= $uid ?>-v2end #<?= $uid ?>-grid{max-width:1240px;padding:3rem 3rem 4rem;}
+  #<?= $uid ?>-wrap.<?= $uid ?>-v2end #<?= $uid ?>-topbar-inner{max-width:1240px;padding:0 3rem;}
+  .<?= $uid ?>-v2{display:grid;grid-template-columns:minmax(0,1fr) 420px;column-gap:4.5rem;align-items:start;}
   .<?= $uid ?>-v2main,.<?= $uid ?>-v2side{display:flex;flex-direction:column;}
   .<?= $uid ?>-v2side{padding-top:0.25rem;}
   .<?= $uid ?>-v2side > :first-child{margin-top:0!important;}
@@ -8447,7 +8449,6 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
 <?php if ( ! empty( $s['alg_hide_page_header'] ) ): ?><style>header,#masthead,.site-header,.header-wrap,.header-main,[role="banner"]{display:none!important;}</style><?php endif; ?>
 
 <div id="<?= $uid ?>-wrap"<?= $v2 ? ' class="' . $uid . '-v2mode"' : '' ?>>
-  <?php if ( $v2 ): ?><div id="<?= $uid ?>-v2banner">Preview &middot; nothing entered here is saved or sent</div><?php endif; ?>
   <div id="<?= $uid ?>-topbar">
     <div id="<?= $uid ?>-topbar-inner">
       <?php if ( $v2 ):
