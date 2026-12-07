@@ -3,7 +3,7 @@
  * Plugin Name: Contact Form + GoHighLevel
  * Plugin URI: https://upwork.com/freelancers/adelsherif8
  * Description: Fully customizable contact form with GoHighLevel CRM integration. Use shortcode [contact_form_ghl].
- * Version:     2.6.49
+ * Version:     2.6.50
  * Author:      Adel Emad
  * Author URI:  https://upwork.com/freelancers/adelsherif8
  * License:     GPL-2.0+
@@ -8333,13 +8333,18 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
 #<?= $uid ?>-wrap.<?= $uid ?>-v2end #<?= $uid ?>-grid{grid-template-columns:minmax(0,1fr)!important;max-width:480px;padding:1.5rem 1.25rem 3rem;}
 .<?= $uid ?>-v2{font-family:Montserrat,sans-serif;color:#374151;}
 .<?= $uid ?>-v2 .<?= $uid ?>-ghost{font-family:Montserrat,sans-serif!important;font-size:0.8rem!important;}
-.<?= $uid ?>-v2ba .pics div img{width:100%;height:100%;object-fit:cover;display:block;}
+.<?= $uid ?>-v2ba .pics{overflow:hidden;}
+.<?= $uid ?>-v2ba .pics div{overflow:hidden;height:140px;}
+.<?= $uid ?>-v2ba .pics div img{width:100%!important;height:140px!important;max-width:none!important;object-fit:cover;display:block;margin:0!important;}
+.<?= $uid ?>-v2 p{font-weight:400;}
+.<?= $uid ?>-v2 a.<?= $uid ?>-btn,.<?= $uid ?>-v2 a.<?= $uid ?>-btn:hover,.<?= $uid ?>-v2 a.<?= $uid ?>-btn:visited{color:#fff!important;}
+.<?= $uid ?>-v2 a.<?= $uid ?>-v2call{font-size:0.9rem!important;font-family:Montserrat,sans-serif!important;line-height:1.4!important;}
 #<?= $uid ?>-v2banner{background:#fff7ed;color:#9a3412;font-size:12px;font-weight:600;text-align:center;padding:6px 12px;border-bottom:1px solid #fed7aa;}
 #<?= $uid ?>-brand{font-family:Nunito,sans-serif;font-weight:800;font-size:1rem;color:<?= $v2dark ?>;white-space:nowrap;flex-shrink:0;letter-spacing:-0.01em;}
 #<?= $uid ?>-brand span{color:<?= $v2btn ?>;}
 .<?= $uid ?>-v2 h2{font-family:Nunito,sans-serif;font-size:26px;font-weight:800;color:#111827;margin:0 0 0.6rem;line-height:1.2;letter-spacing:0;}
 .<?= $uid ?>-v2pill{display:inline-flex;align-items:center;gap:0.4rem;background:<?= $v2tint ?>;color:<?= $v2dark ?>;border-radius:99px;padding:0.3rem 0.8rem;font-size:0.75rem;font-weight:700;margin-bottom:1rem;}
-.<?= $uid ?>-v2sub{color:<?= $mc ?>;font-size:0.92rem;margin:0 0 1.1rem;line-height:1.6;}
+.<?= $uid ?>-v2sub{color:#4b5563;font-size:0.92rem;margin:0 0 1.1rem;line-height:1.6;}
 .<?= $uid ?>-v2sum{display:grid;grid-template-columns:1fr 1fr;gap:0.9rem 1rem;border:1px solid <?= $bc ?>;border-radius:10px;padding:1rem 1.1rem;margin-bottom:0.9rem;}
 .<?= $uid ?>-v2sum span,.<?= $uid ?>-v2stat span{display:block;font-size:0.68rem;font-weight:700;letter-spacing:0.07em;text-transform:uppercase;color:<?= $mc ?>;margin-bottom:0.15rem;}
 .<?= $uid ?>-v2stat span{text-transform:none;letter-spacing:0;font-weight:500;font-size:0.78rem;}
@@ -8352,7 +8357,7 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
 .<?= $uid ?>-v2promo b{display:block;font-size:0.95rem;}
 .<?= $uid ?>-v2promo small{display:block;font-size:0.82rem;opacity:0.85;line-height:1.45;}
 .<?= $uid ?>-btn.<?= $uid ?>-v2btn{background:<?= $v2btn ?>!important;width:100%!important;font-size:1rem!important;padding:0.95rem 1rem!important;font-weight:700!important;border-radius:8px!important;}
-.<?= $uid ?>-v2fine{text-align:center;color:<?= $mc ?>;font-size:0.78rem;line-height:1.55;margin:0.85rem 0 0;}
+.<?= $uid ?>-v2fine{text-align:center;color:#6b7280;font-size:0.78rem;line-height:1.55;margin:0.85rem 0 0;}
 .<?= $uid ?>-v2lbl{display:block;font-size:0.85rem;font-weight:600;color:<?= $tc ?>;margin:0.9rem 0 0.4rem;}
 .<?= $uid ?>-v2 .<?= $uid ?>-input{margin-bottom:1rem;font-size:1rem!important;padding:0.85rem 1rem!important;border-radius:8px!important;}
 .<?= $uid ?>-v2incl{background:<?= $v2tint ?>;border-radius:10px;padding:1rem 1.1rem;margin-top:1rem;}
