@@ -3,7 +3,7 @@
  * Plugin Name: Contact Form + GoHighLevel
  * Plugin URI: https://upwork.com/freelancers/adelsherif8
  * Description: Fully customizable contact form with GoHighLevel CRM integration. Use shortcode [contact_form_ghl].
- * Version:     2.6.50
+ * Version:     2.6.51
  * Author:      Adel Emad
  * Author URI:  https://upwork.com/freelancers/adelsherif8
  * License:     GPL-2.0+
@@ -288,6 +288,7 @@ function cfg_defaults() {
         'alg_v2_included'         => "\$1000 off Invisalign treatment\nFree consultation + 3D iTero scan\nFree retainers after treatment",
         'alg_v2_phone_note'       => "We'll text your estimate once. No spam. Reply STOP anytime.",
         'alg_v2_doctors'          => '',
+        'alg_v2_doctor_photos'    => '',
         'alg_v2_address'          => '',
         'alg_v2_trust'            => 'iTero 3D scanner on-site',
         'alg_v2_sms_number'       => '',
@@ -2584,7 +2585,7 @@ function cfg_sanitize( $input ) {
         'imp_intro_subtitle','imp_intro_bullets','imp_financing_text','imp_disclaimer','imp_result_subtitle','imp_contact_subtitle','imp_no_price_subtitle',
         'imp_offer_subtext','imp_offer_bullets',
         'imp_contact_consent_text',
-        'alg_v2_case_map','alg_v2_included','alg_v2_cases',
+        'alg_v2_case_map','alg_v2_included','alg_v2_cases','alg_v2_doctor_photos',
     ];
     $bool_fields = [
         'show_hero','req_first_name','req_last_name','req_email','req_phone',
@@ -3689,6 +3690,11 @@ function cfg_settings_page() {
             <div class="cfg-field">
                 <label>Doctors (trust card on the phone screen)</label>
                 <input type="text" name="<?= CFG_OPTION ?>[alg_v2_doctors]" value="<?= esc_attr( $s['alg_v2_doctors'] ?? '' ) ?>" placeholder="Dr. Jane Smith &amp; Dr. John Doe"/>
+            </div>
+            <div class="cfg-field">
+                <label>Doctor photos (trust card)</label>
+                <textarea name="<?= CFG_OPTION ?>[alg_v2_doctor_photos]" rows="2" style="font-family:monospace;font-size:12px;"><?= esc_textarea( $s['alg_v2_doctor_photos'] ?? '' ) ?></textarea>
+                <span class="cfg-desc">One image URL per line, in the same order as the doctors. A doctor without a photo shows initials.</span>
             </div>
             <div class="cfg-field">
                 <label>Address line (trust card)</label>
@@ -8194,7 +8200,25 @@ function cfg_aligner_shortcode( $atts = [] ) {
             if ( count( $p ) >= 2 && $p[0] !== '' && $p[1] !== '' ) $v2_ba[] = [ $p[0], $p[1], $p[2] ?? '' ];
         }
         $v2_ba = array_slice( $v2_ba, 0, 2 );
-        $v2_inits = [];
+        $v2_inits  = [];
+        $v2_photos = $v2_lines( $s['alg_v2_doctor_photos'] ?? '' );
+        $v2_doc_card = function ( $extra, $order ) use ( &$v2_docs, &$v2_addr, &$v2_trust, &$v2_inits, &$v2_photos, &$uid ) {
+            if ( $v2_docs === '' && $v2_addr === '' && $v2_trust === '' ) return '';
+            $h = '<div class="' . $uid . '-v2doc ' . esc_attr( $extra ) . '" style="order:' . (int) $order . '">';
+            if ( $v2_docs !== '' ) {
+                $h .= '<div class="top"><div class="' . $uid . '-v2av">';
+                foreach ( array_slice( $v2_inits, 0, 3 ) as $ix => $in ) {
+                    $ph = $v2_photos[ $ix ] ?? '';
+                    $h .= $ph !== ''
+                        ? '<em class="ph"><img src="' . esc_url( $ph ) . '" alt="' . esc_attr( $in ) . '" loading="lazy"/></em>'
+                        : '<em>' . esc_html( $in ) . '</em>';
+                }
+                $h .= '</div><div><b>' . esc_html( $v2_docs ) . '</b><small>will review your answers</small></div></div>';
+            }
+            if ( $v2_addr !== '' )  $h .= '<p><i class="fa-solid fa-location-dot"></i> ' . esc_html( $v2_addr ) . '</p>';
+            if ( $v2_trust !== '' ) $h .= '<p><i class="fa-solid fa-check"></i> ' . esc_html( $v2_trust ) . '</p>';
+            return $h . '</div>';
+        };
         foreach ( preg_split( '/\s*(?:&|,|\band\b)\s*/', $v2_docs ) as $dn ) {
             $w = array_values( array_filter( preg_split( '/\s+/', preg_replace( '/^Dr\.?\s*/i', '', trim( $dn ) ) ) ) );
             if ( $w ) $v2_inits[] = strtoupper( mb_substr( $w[0], 0, 1 ) . ( count( $w ) > 1 ? mb_substr( end( $w ), 0, 1 ) : '' ) );
@@ -8328,10 +8352,35 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
 #<?= $uid ?>-wrap.<?= $uid ?>-v2mode #<?= $uid ?>-prog-wrap{order:3;flex:0 0 100%;height:4px;background:#e5e7eb;}
 #<?= $uid ?>-wrap.<?= $uid ?>-v2mode #<?= $uid ?>-prog-bar{background:<?= $v2btn ?>;}
 #<?= $uid ?>-wrap.<?= $uid ?>-v2mode #<?= $uid ?>-trust{display:none;}
-#<?= $uid ?>-wrap.<?= $uid ?>-v2end #<?= $uid ?>-topbar-inner{max-width:480px;padding:0 1.25rem;}
+#<?= $uid ?>-wrap.<?= $uid ?>-v2end #<?= $uid ?>-topbar-inner{max-width:480px;padding:0 1.25rem;transition:max-width .3s ease;}
 #<?= $uid ?>-wrap.<?= $uid ?>-v2end #<?= $uid ?>-sidebar{display:none;}
 #<?= $uid ?>-wrap.<?= $uid ?>-v2end #<?= $uid ?>-grid{grid-template-columns:minmax(0,1fr)!important;max-width:480px;padding:1.5rem 1.25rem 3rem;}
-.<?= $uid ?>-v2{font-family:Montserrat,sans-serif;color:#374151;}
+.<?= $uid ?>-v2{font-family:Montserrat,sans-serif;color:#374151;display:flex;flex-direction:column;}
+/* Phone (canvas layout): one column, items in the canvas order */
+.<?= $uid ?>-v2main,.<?= $uid ?>-v2side{display:contents;}
+.<?= $uid ?>-v2desk{display:none!important;}
+@media(min-width:600px){
+  #<?= $uid ?>-wrap.<?= $uid ?>-v2end #<?= $uid ?>-grid{max-width:560px;}
+  #<?= $uid ?>-wrap.<?= $uid ?>-v2end #<?= $uid ?>-topbar-inner{max-width:560px;}
+}
+/* Desktop: form on the left, offer / trust / results on the right */
+@media(min-width:900px){
+  #<?= $uid ?>-wrap.<?= $uid ?>-v2end #<?= $uid ?>-grid{max-width:1040px;padding:2.75rem 2rem 4rem;}
+  #<?= $uid ?>-wrap.<?= $uid ?>-v2end #<?= $uid ?>-topbar-inner{max-width:1040px;padding:0 2rem;}
+  .<?= $uid ?>-v2{display:grid;grid-template-columns:minmax(0,1fr) 380px;column-gap:3.5rem;align-items:start;}
+  .<?= $uid ?>-v2main,.<?= $uid ?>-v2side{display:flex;flex-direction:column;}
+  .<?= $uid ?>-v2side{padding-top:0.25rem;}
+  .<?= $uid ?>-v2side > :first-child{margin-top:0!important;}
+  .<?= $uid ?>-v2desk{display:block!important;}
+  .<?= $uid ?>-v2 h2{font-size:34px!important;margin-bottom:0.75rem!important;}
+  .<?= $uid ?>-v2sub{font-size:1rem!important;}
+  .<?= $uid ?>-v2main .<?= $uid ?>-v2stat b{font-size:1.5rem;}
+  .<?= $uid ?>-v2main .<?= $uid ?>-v2fine{text-align:left;}
+  .<?= $uid ?>-v2main .<?= $uid ?>-v2link{margin-left:0;}
+  .<?= $uid ?>-v2main .<?= $uid ?>-v2call{text-align:left;}
+  .<?= $uid ?>-v2side h3{margin-top:0!important;}
+  .<?= $uid ?>-v2ba .pics,.<?= $uid ?>-v2ba .pics div,.<?= $uid ?>-v2ba .pics div img{height:150px!important;}
+}
 .<?= $uid ?>-v2 .<?= $uid ?>-ghost{font-family:Montserrat,sans-serif!important;font-size:0.8rem!important;}
 .<?= $uid ?>-v2ba .pics{overflow:hidden;}
 .<?= $uid ?>-v2ba .pics div{overflow:hidden;height:140px;}
@@ -8376,6 +8425,8 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
 .<?= $uid ?>-v2av{display:flex;flex-shrink:0;}
 .<?= $uid ?>-v2av em{font-style:normal;width:2.4rem;height:2.4rem;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:0.78rem;font-weight:800;background:<?= $v2tint ?>;color:<?= $v2dark ?>;border:2px solid #fff;}
 .<?= $uid ?>-v2av em+em{margin-left:-0.6rem;background:<?= $v2dark ?>;color:#fff;}
+.<?= $uid ?>-v2av em.ph{background:#e5e7eb;overflow:hidden;padding:0;}
+.<?= $uid ?>-v2av em.ph img{width:100%!important;height:100%!important;object-fit:cover;object-position:center 20%;display:block;margin:0!important;border-radius:50%;max-width:none!important;}
 .<?= $uid ?>-v2doc b{display:block;font-size:0.9rem;color:<?= $tc ?>;}
 .<?= $uid ?>-v2doc small{color:<?= $mc ?>;font-size:0.8rem;}
 .<?= $uid ?>-v2doc p{margin:0.3rem 0;font-size:0.82rem;color:#374151;display:flex;gap:0.6rem;align-items:baseline;}
@@ -8557,75 +8608,91 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
             // ── v2 ENDING (preview only) ───────────────────────────
             elseif ( $v2 && $type === 'v2_results' ) { ?>
 <div class="<?= $uid ?>-v2">
-  <div class="<?= $uid ?>-v2pill"><i class="fa-solid fa-check"></i> Assessment complete</div>
-  <h2>Good news: cases like yours are commonly treated with Invisalign</h2>
-  <p class="<?= $uid ?>-v2sub">Here's what your answers tell us so far.</p>
-  <div class="<?= $uid ?>-v2sum">
+ <div class="<?= $uid ?>-v2main">
+  <div class="<?= $uid ?>-v2pill" style="order:1"><i class="fa-solid fa-check"></i> Assessment complete</div>
+  <h2 style="order:2">Good news: cases like yours are commonly treated with Invisalign</h2>
+  <p class="<?= $uid ?>-v2sub" style="order:3">Here's what your answers tell us so far.</p>
+  <div class="<?= $uid ?>-v2sum" style="order:4">
     <div><span>Alignment</span><b data-v2="teeth_alignment">&mdash;</b></div>
     <div><span>Bite</span><b data-v2="bite_issues">&mdash;</b></div>
     <div><span>Past ortho</span><b data-v2="prev_orthodontic">&mdash;</b></div>
     <div><span>Dental work</span><b data-v2="dental_work">&mdash;</b></div>
   </div>
-  <div class="<?= $uid ?>-v2stats" data-v2="stats">
+  <div class="<?= $uid ?>-v2stats" data-v2="stats" style="order:5">
     <div class="<?= $uid ?>-v2stat"><span>Case type</span><b data-v2="case">&mdash;</b></div>
     <div class="<?= $uid ?>-v2stat"><span>Estimated treatment</span><b data-v2="months">&mdash;</b></div>
   </div>
-  <div class="<?= $uid ?>-v2promo"><div class="ic"><i class="fa-solid fa-tag"></i></div><div><b>Your exact price + $1000 certificate</b><small>Ready now. We'll text it to you in seconds.</small></div></div>
-  <button type="button" class="<?= $uid ?>-btn <?= $uid ?>-v2btn" onclick="<?= $uid ?>go(<?= $i + 1 ?>)">Get My Price + $1000 Off <i class="fa-solid fa-arrow-right" style="font-size:0.85em;"></i></button>
-  <p class="<?= $uid ?>-v2fine">An online guide, not a diagnosis. A dentist confirms your plan at your free 3D iTero scan.</p>
+ </div>
+ <div class="<?= $uid ?>-v2side">
+  <div class="<?= $uid ?>-v2promo" style="order:6"><div class="ic"><i class="fa-solid fa-tag"></i></div><div><b>Your exact price + $1000 certificate</b><small>Ready now. We'll text it to you in seconds.</small></div></div>
+  <button type="button" class="<?= $uid ?>-btn <?= $uid ?>-v2btn" style="order:7" onclick="<?= $uid ?>go(<?= $i + 1 ?>)">Get My Price + $1000 Off <i class="fa-solid fa-arrow-right" style="font-size:0.85em;"></i></button>
+  <p class="<?= $uid ?>-v2fine" style="order:8">An online guide, not a diagnosis. A dentist confirms your plan at your free 3D iTero scan.</p>
+ </div>
 </div>
 <?php       }
             elseif ( $v2 && $type === 'v2_name' ) { ?>
 <div class="<?= $uid ?>-v2">
-  <div class="<?= $uid ?>-backrow"><button type="button" class="<?= $uid ?>-ghost" onclick="<?= $uid ?>go(<?= $i - 1 ?>)"><i class="fa-solid fa-arrow-left" style="font-size:0.8em;"></i> Back to results</button></div>
-  <h2>Who should we prepare this estimate for?</h2>
-  <label class="<?= $uid ?>-v2lbl" for="<?= $uid ?>-v2fn">First name</label>
-  <input id="<?= $uid ?>-v2fn" type="text" class="<?= $uid ?>-input" placeholder="Jane" autocomplete="given-name" autocapitalize="words" enterkeyhint="next"/>
-  <button type="button" class="<?= $uid ?>-btn <?= $uid ?>-v2btn" onclick="<?= $uid ?>v2name()">Continue <i class="fa-solid fa-arrow-right" style="font-size:0.85em;"></i></button>
-  <?php if ( $v2_bullets ): ?><div class="<?= $uid ?>-v2incl">
+ <div class="<?= $uid ?>-v2main">
+  <div class="<?= $uid ?>-backrow" style="order:1"><button type="button" class="<?= $uid ?>-ghost" onclick="<?= $uid ?>go(<?= $i - 1 ?>)"><i class="fa-solid fa-arrow-left" style="font-size:0.8em;"></i> Back to results</button></div>
+  <h2 style="order:2">Who should we prepare this estimate for?</h2>
+  <label class="<?= $uid ?>-v2lbl" for="<?= $uid ?>-v2fn" style="order:3">First name</label>
+  <input id="<?= $uid ?>-v2fn" type="text" class="<?= $uid ?>-input" style="order:4" placeholder="Jane" autocomplete="given-name" autocapitalize="words" enterkeyhint="next"/>
+  <button type="button" class="<?= $uid ?>-btn <?= $uid ?>-v2btn" style="order:5" onclick="<?= $uid ?>v2name()">Continue <i class="fa-solid fa-arrow-right" style="font-size:0.85em;"></i></button>
+  <p class="<?= $uid ?>-v2fine" style="order:7"><i class="fa-regular fa-clock"></i> Two quick fields. No account needed.</p>
+ </div>
+ <div class="<?= $uid ?>-v2side">
+  <?php if ( $v2_bullets ): ?><div class="<?= $uid ?>-v2incl" style="order:6">
     <div>Included with your estimate</div>
     <?php foreach ( $v2_bullets as $vb ) echo '<p><i class="fa-solid fa-check"></i> ' . esc_html( $vb ) . '</p>'; ?>
   </div><?php endif; ?>
-  <p class="<?= $uid ?>-v2fine"><i class="fa-regular fa-clock"></i> Two quick fields. No account needed.</p>
+  <?php echo $v2_doc_card( $uid . '-v2desk', 8 ); ?>
+ </div>
 </div>
 <?php       }
             elseif ( $v2 && $type === 'v2_phone' ) { ?>
 <div class="<?= $uid ?>-v2">
-  <div class="<?= $uid ?>-backrow"><button type="button" class="<?= $uid ?>-ghost" onclick="<?= $uid ?>go(<?= $i - 1 ?>)"><i class="fa-solid fa-arrow-left" style="font-size:0.8em;"></i> Go back</button></div>
-  <h2>Where should we text your estimate<span class="<?= $uid ?>-v2fnwrap">, <span class="<?= $uid ?>-v2fname"></span></span>?</h2>
-  <label class="<?= $uid ?>-v2lbl" for="<?= $uid ?>-v2ph">Mobile number</label>
-  <div id="<?= $uid ?>-v2phwrap"><div class="<?= $uid ?>-v2tel"><span>CA +1</span><input id="<?= $uid ?>-v2ph" type="text" inputmode="tel" autocomplete="tel-national" placeholder="(519) 555-0123" maxlength="16" enterkeyhint="send"/></div></div>
-  <div id="<?= $uid ?>-v2emwrap" style="display:none;"><label class="<?= $uid ?>-v2lbl" for="<?= $uid ?>-v2em" style="margin-top:0;">Email (optional)</label><input id="<?= $uid ?>-v2em" type="email" class="<?= $uid ?>-input" placeholder="jane@example.com" autocomplete="email"/></div>
-  <button type="button" class="<?= $uid ?>-btn <?= $uid ?>-v2btn" onclick="<?= $uid ?>v2phone()"><i class="fa-regular fa-comment"></i> <?= esc_html( $v2_contact['btn_text'] ?? 'Text Me My Estimate' ) ?></button>
-  <?php if ( $v2_note !== '' ): ?><p class="<?= $uid ?>-v2fine"><i class="fa-solid fa-lock"></i> <?= esc_html( $v2_note ) ?></p><?php endif; ?>
-  <button type="button" id="<?= $uid ?>-v2emlink" class="<?= $uid ?>-v2link" onclick="<?= $uid ?>v2email()">+ Also email me a copy (optional)</button>
-  <?php if ( $v2_docs !== '' || $v2_addr !== '' || $v2_trust !== '' ): ?>
-  <div class="<?= $uid ?>-v2doc">
-    <?php if ( $v2_docs !== '' ): ?>
-    <div class="top"><div class="<?= $uid ?>-v2av"><?php foreach ( array_slice( $v2_inits, 0, 3 ) as $in ) echo '<em>' . esc_html( $in ) . '</em>'; ?></div><div><b><?= esc_html( $v2_docs ) ?></b><small>will review your answers</small></div></div>
-    <?php endif; ?>
-    <?php if ( $v2_addr !== '' ): ?><p><i class="fa-solid fa-location-dot"></i> <?= esc_html( $v2_addr ) ?></p><?php endif; ?>
-    <?php if ( $v2_trust !== '' ): ?><p><i class="fa-solid fa-check"></i> <?= esc_html( $v2_trust ) ?></p><?php endif; ?>
-  </div>
-  <?php endif; ?>
+ <div class="<?= $uid ?>-v2main">
+  <div class="<?= $uid ?>-backrow" style="order:1"><button type="button" class="<?= $uid ?>-ghost" onclick="<?= $uid ?>go(<?= $i - 1 ?>)"><i class="fa-solid fa-arrow-left" style="font-size:0.8em;"></i> Go back</button></div>
+  <h2 style="order:2">Where should we text your estimate<span class="<?= $uid ?>-v2fnwrap">, <span class="<?= $uid ?>-v2fname"></span></span>?</h2>
+  <label class="<?= $uid ?>-v2lbl" for="<?= $uid ?>-v2ph" style="order:3">Mobile number</label>
+  <div id="<?= $uid ?>-v2phwrap" style="order:4"><div class="<?= $uid ?>-v2tel"><span>CA +1</span><input id="<?= $uid ?>-v2ph" type="text" inputmode="tel" autocomplete="tel-national" placeholder="(519) 555-0123" maxlength="16" enterkeyhint="send"/></div></div>
+  <div id="<?= $uid ?>-v2emwrap" style="display:none;order:5"><label class="<?= $uid ?>-v2lbl" for="<?= $uid ?>-v2em" style="margin-top:0;">Email (optional)</label><input id="<?= $uid ?>-v2em" type="email" class="<?= $uid ?>-input" placeholder="jane@example.com" autocomplete="email"/></div>
+  <button type="button" class="<?= $uid ?>-btn <?= $uid ?>-v2btn" style="order:6" onclick="<?= $uid ?>v2phone()"><i class="fa-regular fa-comment"></i> <?= esc_html( $v2_contact['btn_text'] ?? 'Text Me My Estimate' ) ?></button>
+  <?php if ( $v2_note !== '' ): ?><p class="<?= $uid ?>-v2fine" style="order:7"><i class="fa-solid fa-lock"></i> <?= esc_html( $v2_note ) ?></p><?php endif; ?>
+  <button type="button" id="<?= $uid ?>-v2emlink" class="<?= $uid ?>-v2link" style="order:8" onclick="<?= $uid ?>v2email()">+ Also email me a copy (optional)</button>
+ </div>
+ <div class="<?= $uid ?>-v2side">
+  <?php echo $v2_doc_card( '', 9 ); ?>
+  <?php if ( $v2_bullets ): ?><div class="<?= $uid ?>-v2incl <?= $uid ?>-v2desk" style="order:10">
+    <div>Included with your estimate</div>
+    <?php foreach ( $v2_bullets as $vb ) echo '<p><i class="fa-solid fa-check"></i> ' . esc_html( $vb ) . '</p>'; ?>
+  </div><?php endif; ?>
+ </div>
 </div>
 <?php       }
             elseif ( $v2 && $type === 'v2_done' ) {
                 $short = trim( preg_replace( '/\s+(Dentistry|Dental Centre|Dental Center|Dental Studio|Family Dental|Dental)$/i', '', $v2_clinic ) ); ?>
 <div class="<?= $uid ?>-v2">
-  <div class="<?= $uid ?>-v2donehd"><div class="ok"><i class="fa-solid fa-check"></i></div><h2>Your estimate is on its way<span class="<?= $uid ?>-v2fnwrap">, <span class="<?= $uid ?>-v2fname"></span></span></h2></div>
-  <p class="<?= $uid ?>-v2sub">Check your messages. It'll arrive within a minute from <?= esc_html( $v2_clinic ) ?><?= $v2_sms !== '' ? ' at ' . esc_html( $v2_sms ) : '' ?>.</p>
+ <div class="<?= $uid ?>-v2main">
+  <div class="<?= $uid ?>-v2donehd" style="order:1"><div class="ok"><i class="fa-solid fa-check"></i></div><h2>Your estimate is on its way<span class="<?= $uid ?>-v2fnwrap">, <span class="<?= $uid ?>-v2fname"></span></span></h2></div>
+  <p class="<?= $uid ?>-v2sub" style="order:2">Check your messages. It'll arrive within a minute from <?= esc_html( $v2_clinic ) ?><?= $v2_sms !== '' ? ' at ' . esc_html( $v2_sms ) : '' ?>.</p>
+  <?php if ( $v2_phone !== '' ): ?>
+  <a class="<?= $uid ?>-v2call" style="order:7" href="<?= esc_url( 'tel:' . preg_replace( '/[^0-9+]/', '', $v2_phone ) ) ?>"><i class="fa-solid fa-phone"></i> Questions? Call <?= esc_html( $v2_phone ) ?></a>
+  <?php endif; ?>
+ </div>
+ <div class="<?= $uid ?>-v2side">
   <?php if ( $v2_ba ): ?>
-  <h3>While you wait, see real <?= esc_html( $short ) ?> results</h3>
+  <h3 style="order:3">While you wait, see real <?= esc_html( $short ) ?> results</h3>
+  <div class="<?= $uid ?>-v2bas" style="order:4">
   <?php foreach ( $v2_ba as $ba ): ?>
   <div class="<?= $uid ?>-v2ba"><div class="pics"><div><img src="<?= esc_url( $ba[0] ) ?>" alt="Before" loading="lazy"/><em>Before</em></div><div><img src="<?= esc_url( $ba[1] ) ?>" alt="After" loading="lazy"/><em>After</em></div></div><?php if ( $ba[2] !== '' ): ?><div class="cap"><?= esc_html( $ba[2] ) ?></div><?php endif; ?></div>
-  <?php endforeach; endif; ?>
+  <?php endforeach; ?>
+  </div>
+  <?php endif; ?>
   <?php if ( $v2_gallery !== '' ): ?>
-  <a class="<?= $uid ?>-btn <?= $uid ?>-v2btn" href="<?= esc_url( $v2_gallery ) ?>">See all before &amp; afters <i class="fa-solid fa-arrow-right" style="font-size:0.85em;"></i></a>
+  <a class="<?= $uid ?>-btn <?= $uid ?>-v2btn" style="order:6" href="<?= esc_url( $v2_gallery ) ?>">See all before &amp; afters <i class="fa-solid fa-arrow-right" style="font-size:0.85em;"></i></a>
   <?php endif; ?>
-  <?php if ( $v2_phone !== '' ): ?>
-  <a class="<?= $uid ?>-v2call" href="<?= esc_url( 'tel:' . preg_replace( '/[^0-9+]/', '', $v2_phone ) ) ?>"><i class="fa-solid fa-phone"></i> Questions? Call <?= esc_html( $v2_phone ) ?></a>
-  <?php endif; ?>
+ </div>
 </div>
 <?php       }
 
