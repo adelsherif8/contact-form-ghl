@@ -3,7 +3,7 @@
  * Plugin Name: Contact Form + GoHighLevel
  * Plugin URI: https://upwork.com/freelancers/adelsherif8
  * Description: Fully customizable contact form with GoHighLevel CRM integration. Use shortcode [contact_form_ghl].
- * Version:     2.6.54
+ * Version:     2.6.55
  * Author:      Adel Emad
  * Author URI:  https://upwork.com/freelancers/adelsherif8
  * License:     GPL-2.0+
@@ -8846,7 +8846,8 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
         wrap.classList.toggle(uid+'-v2end', !!_v2l[_t]);
         if(_v2l[_t]){ if(bar) bar.style.width=pct+'%'; if(ctr) ctr.textContent=_v2l[_t]; return; }
         if(bar) bar.style.width=pct+'%';
-        if(ctr) ctr.textContent='Step '+cur+' of '+(total-1);
+        var _qTotal=steps.filter(function(st){ return st.dataset.type.indexOf('v2_')!==0; }).length-1;
+        if(ctr) ctr.textContent='Step '+cur+' of '+_qTotal;
     }
 
     function updateSidebar(){
