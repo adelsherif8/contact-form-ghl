@@ -3,7 +3,7 @@
  * Plugin Name: Contact Form + GoHighLevel
  * Plugin URI: https://upwork.com/freelancers/adelsherif8
  * Description: Fully customizable contact form with GoHighLevel CRM integration. Use shortcode [contact_form_ghl].
- * Version:     2.6.56
+ * Version:     2.6.57
  * Author:      Adel Emad
  * Author URI:  https://upwork.com/freelancers/adelsherif8
  * License:     GPL-2.0+
@@ -11,6 +11,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
+define( 'CFG_VERSION', '2.6.57' );
 define( 'CFG_SLUG',   'contact-form-ghl' );
 define( 'CFG_OPTION', 'cfg_settings' );
 define( 'CFG_ENTRIES_DB_VER', '1.0' );
@@ -852,880 +853,39 @@ function cfg_analytics_resolve_range( $preset, $custom_from = '', $custom_to = '
     }
 }
 
-function cfg_render_analytics_inner( $range ) {
-    global $wpdb;
-    $s          = get_option( CFG_OPTION, [] ) + cfg_defaults();
-    $an_from    = $range['from'];
-    $an_to      = $range['to'];
-    $an_label   = $range['label'];
-    $an_preset  = $range['preset'];
-    $an_table   = $wpdb->prefix . 'cfg_entries';
-    $an_where   = "DATE(created_at) >= '{$an_from}' AND DATE(created_at) <= '{$an_to}'";
-    $an_days    = max( 1, (int) round( ( strtotime($an_to) - strtotime($an_from) ) / 86400 ) + 1 );
-
-    $daily = $wpdb->get_results(
-        "SELECT DATE(created_at) AS day, form_type, COUNT(*) AS cnt FROM {$an_table}
-         WHERE {$an_where} GROUP BY DATE(created_at), form_type ORDER BY day ASC", ARRAY_A
-    );
-    $daily_by_form_map = [];
-    foreach ( $daily as $row ) $daily_by_form_map[$row['day']][$row['form_type']] = (int)$row['cnt'];
-    $daily_filled = [];
-    for ( $i = 0; $i < $an_days; $i++ ) {
-        $d     = date('Y-m-d', strtotime("+{$i} days", strtotime($an_from)));
-        $forms = $daily_by_form_map[$d] ?? [];
-        $daily_filled[] = [
-            'day'      => date('M j', strtotime($d)),
-            'day_full' => date('D, M j Y', strtotime($d)),
-            'cnt'      => array_sum( $forms ),
-            'forms'    => $forms,
-        ];
+/**
+ * The Analytics screen body. The screen itself lives in includes/analytics-*.php
+ * (charts, change history, before/after compare); this wrapper keeps wp-admin
+ * standing if those files are missing or a chart throws.
+ *
+ * $opts: form ('' | contact | aligner | implant), cmp (change id), win (7/14/30/90).
+ */
+function cfg_render_analytics_inner( $range, $opts = [] ) {
+    if ( ! function_exists( 'cfg_an_render' ) ) {
+        return '<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:14px 18px;font-size:13px;color:#92400e;">This section could not load: the analytics files are missing. Reinstall the plugin.</div>';
     }
-    $max_daily = max( 1, max( array_column($daily_filled,'cnt') ) );
-
-    $all_meta = $wpdb->get_col("SELECT meta FROM {$an_table} WHERE {$an_where}");
-    $src = [ 'Google Ads' => 0, 'UTM Campaign' => 0, 'Direct / Organic' => 0 ];
-    foreach ( $all_meta as $m ) {
-        $d = json_decode($m, true) ?: [];
-        if (!empty($d['gclid']))          $src['Google Ads']++;
-        elseif (!empty($d['utm_campaign'])) $src['UTM Campaign']++;
-        else                               $src['Direct / Organic']++;
+    try {
+        return cfg_an_render( $range, is_array( $opts ) ? $opts : [] );
+    } catch ( \Throwable $e ) {
+        return '<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:14px 18px;font-size:13px;color:#92400e;">This section could not load.</div>';
     }
-    $src_total = max(1, array_sum($src));
-
-    $by_form = $wpdb->get_results(
-        "SELECT form_type, COUNT(*) AS cnt FROM {$an_table} WHERE {$an_where} GROUP BY form_type", ARRAY_A
-    );
-    $form_map = [];
-    foreach ( $by_form as $r ) $form_map[$r['form_type']] = (int)$r['cnt'];
-    $form_labels_all = ['contact'=>'Contact Form','aligner'=>'Aligner Quiz','implant'=>'Implant Estimator','review'=>'Review Form'];
-
-    $total_30    = (int)$wpdb->get_var("SELECT COUNT(*) FROM {$an_table} WHERE {$an_where}");
-    $errors_30   = (int)$wpdb->get_var("SELECT COUNT(*) FROM {$an_table} WHERE ghl_status='error' AND {$an_where}");
-    $success_30  = $total_30 - $errors_30;
-    $success_pct = $total_30 > 0 ? round($success_30 / $total_30 * 100) : 100;
-    $today_cnt   = (int)$wpdb->get_var("SELECT COUNT(*) FROM {$an_table} WHERE DATE(created_at) = CURDATE()");
-    $week_cnt    = (int)$wpdb->get_var("SELECT COUNT(*) FROM {$an_table} WHERE created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)");
-    $all_time    = (int)$wpdb->get_var("SELECT COUNT(*) FROM {$an_table}");
-
-    $ev_table        = $wpdb->prefix . 'cfg_events';
-    $ev_table_exists = $wpdb->get_var("SHOW TABLES LIKE '{$ev_table}'") === $ev_table;
-    $an_ev_where     = "DATE(created_at) >= '{$an_from}' AND DATE(created_at) <= '{$an_to}'";
-
-    $cr_forms_list = ['contact','aligner','implant'];
-    $cr_today = []; $cr_30d = [];
-    $daily_ev_map = []; $imp_steps_raw = []; $imp_exits_raw = []; $alg_steps_raw = []; $alg_exits_raw = [];
-
-    if ( $ev_table_exists ) {
-        foreach ( $cr_forms_list as $ft ) {
-            foreach ( ['today' => "DATE(created_at) = CURDATE()", 'range' => $an_ev_where] as $period => $where ) {
-                $rows = $wpdb->get_results(
-                    $wpdb->prepare("SELECT event_type, COUNT(DISTINCT session_id) AS cnt FROM {$ev_table} WHERE form_type=%s AND {$where} GROUP BY event_type", $ft), ARRAY_A
-                );
-                $map = [];
-                foreach ( $rows as $r ) $map[$r['event_type']] = (int)$r['cnt'];
-                if ($period === 'today') $cr_today[$ft] = $map; else $cr_30d[$ft] = $map;
-            }
-        }
-        foreach ( ['today' => "DATE(created_at) = CURDATE()", 'range' => $an_ev_where] as $period => $where ) {
-            $rows = $wpdb->get_results("SELECT event_type, COUNT(DISTINCT session_id) AS cnt FROM {$ev_table} WHERE {$where} GROUP BY event_type", ARRAY_A);
-            $map = [];
-            foreach ( $rows as $r ) $map[$r['event_type']] = (int)$r['cnt'];
-            if ($period === 'today') $cr_today['_all'] = $map; else $cr_30d['_all'] = $map;
-        }
-        $daily_evs = $wpdb->get_results(
-            "SELECT DATE(created_at) AS day, event_type, COUNT(DISTINCT session_id) AS cnt FROM {$ev_table}
-             WHERE {$an_ev_where} AND event_type IN ('view','start','complete')
-             GROUP BY day, event_type ORDER BY day ASC", ARRAY_A
-        );
-        foreach ( $daily_evs as $r ) $daily_ev_map[$r['day']][$r['event_type']] = (int)$r['cnt'];
-
-        $imp_steps_raw = $wpdb->get_results(
-            "SELECT step_key, COUNT(DISTINCT session_id) AS cnt FROM {$ev_table}
-             WHERE form_type='implant' AND event_type='step' AND {$an_ev_where} GROUP BY step_key ORDER BY cnt DESC", ARRAY_A
-        );
-        $imp_exits_raw = $wpdb->get_results(
-            "SELECT step_key, COUNT(*) AS drop_offs FROM (
-                SELECT SUBSTRING_INDEX(GROUP_CONCAT(step_key ORDER BY created_at DESC SEPARATOR '|'),'|',1) AS step_key
-                FROM {$ev_table} WHERE form_type='implant' AND event_type='step' AND {$an_ev_where}
-                AND session_id NOT IN (SELECT DISTINCT session_id FROM {$ev_table} WHERE form_type='implant' AND event_type='complete' AND {$an_ev_where})
-                GROUP BY session_id) last_steps GROUP BY step_key ORDER BY drop_offs DESC", ARRAY_A
-        );
-        // Include 'start' events in aligner step reach so intro click (step_0) shows up
-        $alg_steps_raw = $wpdb->get_results(
-            "SELECT step_key, COUNT(DISTINCT session_id) AS cnt FROM {$ev_table}
-             WHERE form_type='aligner' AND event_type IN ('step','start') AND {$an_ev_where} AND step_key != '' GROUP BY step_key ORDER BY cnt DESC", ARRAY_A
-        );
-        $alg_exits_raw = $wpdb->get_results(
-            "SELECT step_key, COUNT(*) AS drop_offs FROM (
-                SELECT SUBSTRING_INDEX(GROUP_CONCAT(step_key ORDER BY created_at DESC SEPARATOR '|'),'|',1) AS step_key
-                FROM {$ev_table} WHERE form_type='aligner' AND event_type='step' AND {$an_ev_where}
-                AND session_id NOT IN (SELECT DISTINCT session_id FROM {$ev_table} WHERE form_type='aligner' AND event_type='complete' AND {$an_ev_where})
-                GROUP BY session_id) last_steps GROUP BY step_key ORDER BY drop_offs DESC", ARRAY_A
-        );
-        // Landing-page view counts (prepended after sorting)
-        $alg_view_cnt = (int)$wpdb->get_var("SELECT COUNT(DISTINCT session_id) FROM {$ev_table} WHERE form_type='aligner' AND event_type='view' AND {$an_ev_where}");
-        $imp_view_cnt = (int)$wpdb->get_var("SELECT COUNT(DISTINCT session_id) FROM {$ev_table} WHERE form_type='implant' AND event_type='view' AND {$an_ev_where}");
-        // Marketing-page landing counts
-        $alg_landing_cnt = (int)$wpdb->get_var("SELECT COUNT(DISTINCT session_id) FROM {$ev_table} WHERE form_type='aligner' AND event_type='landing' AND {$an_ev_where}");
-        $imp_landing_cnt = (int)$wpdb->get_var("SELECT COUNT(DISTINCT session_id) FROM {$ev_table} WHERE form_type='implant' AND event_type='landing' AND {$an_ev_where}");
-
-        // ── Session-based journey split: sessions WITH landing event vs WITHOUT ──
-        $imp_landing_subq = "(SELECT DISTINCT session_id FROM {$ev_table} WHERE form_type='implant' AND event_type='landing' AND {$an_ev_where})";
-        $alg_landing_subq = "(SELECT DISTINCT session_id FROM {$ev_table} WHERE form_type='aligner' AND event_type='landing' AND {$an_ev_where})";
-
-        // Implant — DIRECT journey (sessions that did NOT hit a landing page)
-        $imp_steps_direct_raw = $wpdb->get_results(
-            "SELECT step_key, COUNT(DISTINCT session_id) AS cnt FROM {$ev_table}
-             WHERE form_type='implant' AND event_type='step' AND {$an_ev_where}
-             AND session_id NOT IN {$imp_landing_subq}
-             GROUP BY step_key ORDER BY cnt DESC", ARRAY_A
-        );
-        $imp_view_direct = (int)$wpdb->get_var(
-            "SELECT COUNT(DISTINCT session_id) FROM {$ev_table}
-             WHERE form_type='implant' AND event_type='view' AND {$an_ev_where}
-             AND session_id NOT IN {$imp_landing_subq}"
-        );
-        $imp_comp_direct = (int)$wpdb->get_var(
-            "SELECT COUNT(DISTINCT session_id) FROM {$ev_table}
-             WHERE form_type='implant' AND event_type='complete' AND {$an_ev_where}
-             AND session_id NOT IN {$imp_landing_subq}"
-        );
-
-        // Implant — VIA-LANDING journey (sessions that DID hit a landing page)
-        $imp_steps_via_raw = $wpdb->get_results(
-            "SELECT step_key, COUNT(DISTINCT session_id) AS cnt FROM {$ev_table}
-             WHERE form_type='implant' AND event_type='step' AND {$an_ev_where}
-             AND session_id IN {$imp_landing_subq}
-             GROUP BY step_key ORDER BY cnt DESC", ARRAY_A
-        );
-        $imp_view_via = (int)$wpdb->get_var(
-            "SELECT COUNT(DISTINCT session_id) FROM {$ev_table}
-             WHERE form_type='implant' AND event_type='view' AND {$an_ev_where}
-             AND session_id IN {$imp_landing_subq}"
-        );
-        $imp_comp_via = (int)$wpdb->get_var(
-            "SELECT COUNT(DISTINCT session_id) FROM {$ev_table}
-             WHERE form_type='implant' AND event_type='complete' AND {$an_ev_where}
-             AND session_id IN {$imp_landing_subq}"
-        );
-
-        // Aligner — DIRECT journey
-        $alg_steps_direct_raw = $wpdb->get_results(
-            "SELECT step_key, COUNT(DISTINCT session_id) AS cnt FROM {$ev_table}
-             WHERE form_type='aligner' AND event_type IN ('step','start') AND {$an_ev_where} AND step_key != ''
-             AND session_id NOT IN {$alg_landing_subq}
-             GROUP BY step_key ORDER BY cnt DESC", ARRAY_A
-        );
-        $alg_view_direct = (int)$wpdb->get_var(
-            "SELECT COUNT(DISTINCT session_id) FROM {$ev_table}
-             WHERE form_type='aligner' AND event_type='view' AND {$an_ev_where}
-             AND session_id NOT IN {$alg_landing_subq}"
-        );
-        $alg_comp_direct = (int)$wpdb->get_var(
-            "SELECT COUNT(DISTINCT session_id) FROM {$ev_table}
-             WHERE form_type='aligner' AND event_type='complete' AND {$an_ev_where}
-             AND session_id NOT IN {$alg_landing_subq}"
-        );
-
-        // Aligner — VIA-LANDING journey
-        $alg_steps_via_raw = $wpdb->get_results(
-            "SELECT step_key, COUNT(DISTINCT session_id) AS cnt FROM {$ev_table}
-             WHERE form_type='aligner' AND event_type IN ('step','start') AND {$an_ev_where} AND step_key != ''
-             AND session_id IN {$alg_landing_subq}
-             GROUP BY step_key ORDER BY cnt DESC", ARRAY_A
-        );
-        $alg_view_via = (int)$wpdb->get_var(
-            "SELECT COUNT(DISTINCT session_id) FROM {$ev_table}
-             WHERE form_type='aligner' AND event_type='view' AND {$an_ev_where}
-             AND session_id IN {$alg_landing_subq}"
-        );
-        $alg_comp_via = (int)$wpdb->get_var(
-            "SELECT COUNT(DISTINCT session_id) FROM {$ev_table}
-             WHERE form_type='aligner' AND event_type='complete' AND {$an_ev_where}
-             AND session_id IN {$alg_landing_subq}"
-        );
-    }
-
-    // ── Override 'complete' with actual submission counts (cfg_submissions = source of truth) ──
-    $actual_today_rows = $wpdb->get_results(
-        "SELECT form_type, COUNT(*) AS cnt FROM {$an_table} WHERE DATE(created_at) = CURDATE() AND form_type IN ('contact','aligner','implant') GROUP BY form_type", ARRAY_A
-    );
-    $actual_range_rows = $wpdb->get_results(
-        "SELECT form_type, COUNT(*) AS cnt FROM {$an_table} WHERE {$an_where} AND form_type IN ('contact','aligner','implant') GROUP BY form_type", ARRAY_A
-    );
-    $actual_today_all = 0; $actual_range_all = 0;
-    foreach ( $actual_today_rows as $r ) {
-        $cr_today[$r['form_type']]['complete'] = (int)$r['cnt'];
-        $actual_today_all += (int)$r['cnt'];
-    }
-    foreach ( $actual_range_rows as $r ) {
-        $cr_30d[$r['form_type']]['complete'] = (int)$r['cnt'];
-        $actual_range_all += (int)$r['cnt'];
-    }
-    foreach ( $cr_forms_list as $ft ) {
-        if ( ! isset($cr_today[$ft]['complete']) ) $cr_today[$ft]['complete'] = 0;
-        if ( ! isset($cr_30d[$ft]['complete'])   ) $cr_30d[$ft]['complete']   = 0;
-    }
-    $cr_today['_all']['complete'] = $actual_today_all;
-    $cr_30d['_all']['complete']   = $actual_range_all;
-
-    // ── Call clicks (tel: links) — counted per click, attributed to the landing page's form or 'site' ──
-    // Taps = every click (raw); sessions = unique session_ids, comparable with the other columns.
-    $calls_today = []; $calls_range = []; $call_sessions_range = [];
-    if ( $ev_table_exists ) {
-        foreach ( ['today' => "DATE(created_at) = CURDATE()", 'range' => $an_ev_where] as $period => $where ) {
-            $rows = $wpdb->get_results( "SELECT form_type, COUNT(*) AS cnt, COUNT(DISTINCT session_id) AS sess FROM {$ev_table} WHERE event_type='call' AND {$where} GROUP BY form_type", ARRAY_A );
-            $map  = []; $smap = [];
-            foreach ( (array) $rows as $r ) { $map[ $r['form_type'] ] = (int) $r['cnt']; $smap[ $r['form_type'] ] = (int) $r['sess']; }
-            $map['_all'] = array_sum( $map );
-            if ( $period === 'today' ) { $calls_today = $map; continue; }
-            $calls_range = $map;
-            // Session IDs are per form type, so the overall unique count needs its own query.
-            $smap['_all'] = (int) $wpdb->get_var( "SELECT COUNT(DISTINCT form_type, session_id) FROM {$ev_table} WHERE event_type='call' AND {$where}" );
-            $call_sessions_range = $smap;
-        }
-    }
-
-    // ── Sort steps into natural form order (not by count) ──
-    // Note: 'intro' is intentionally excluded — it's the page's initial state, captured by the 'view' event.
-    $imp_natural_order = ['router','a1','a2','a3','a4','m1','m2','m3','m4','m5','b1','b2','b3','ins','offer','lead','result-single','result-multiple','result-fullarch','summary'];
-    $alg_cfg = cfg_aligner_get();
-    $alg_cfg_order = array_values(array_map(function($step,$i){ $fk=$step['field_key']??''; return $fk?:('step_'.$i); }, $alg_cfg, array_keys($alg_cfg)));
-
-    if ( ! empty( $imp_steps_raw ) ) {
-        usort( $imp_steps_raw, function($a,$b) use($imp_natural_order) {
-            $ai = array_search($a['step_key'],$imp_natural_order); $bi = array_search($b['step_key'],$imp_natural_order);
-            return (($ai===false)?999:$ai) - (($bi===false)?999:$bi);
-        });
-    }
-    if ( ! empty( $imp_exits_raw ) ) {
-        usort( $imp_exits_raw, function($a,$b) use($imp_natural_order) {
-            $ai = array_search($a['step_key'],$imp_natural_order); $bi = array_search($b['step_key'],$imp_natural_order);
-            return (($ai===false)?999:$ai) - (($bi===false)?999:$bi);
-        });
-    }
-    if ( ! empty( $alg_steps_raw ) ) {
-        usort( $alg_steps_raw, function($a,$b) use($alg_cfg_order) {
-            $ai = array_search($a['step_key'],$alg_cfg_order); $bi = array_search($b['step_key'],$alg_cfg_order);
-            return (($ai===false)?999:$ai) - (($bi===false)?999:$bi);
-        });
-    }
-    if ( ! empty( $alg_exits_raw ) ) {
-        usort( $alg_exits_raw, function($a,$b) use($alg_cfg_order) {
-            $ai = array_search($a['step_key'],$alg_cfg_order); $bi = array_search($b['step_key'],$alg_cfg_order);
-            return (($ai===false)?999:$ai) - (($bi===false)?999:$bi);
-        });
-    }
-
-    // ── Sort the session-split arrays into natural order ──
-    if ( ! empty( $imp_steps_direct_raw ) ) {
-        usort( $imp_steps_direct_raw, function($a,$b) use($imp_natural_order) {
-            $ai = array_search($a['step_key'],$imp_natural_order); $bi = array_search($b['step_key'],$imp_natural_order);
-            return (($ai===false)?999:$ai) - (($bi===false)?999:$bi);
-        });
-    }
-    if ( ! empty( $imp_steps_via_raw ) ) {
-        usort( $imp_steps_via_raw, function($a,$b) use($imp_natural_order) {
-            $ai = array_search($a['step_key'],$imp_natural_order); $bi = array_search($b['step_key'],$imp_natural_order);
-            return (($ai===false)?999:$ai) - (($bi===false)?999:$bi);
-        });
-    }
-    if ( ! empty( $alg_steps_direct_raw ) && ! empty( $alg_cfg_order ) ) {
-        usort( $alg_steps_direct_raw, function($a,$b) use($alg_cfg_order) {
-            $ai = array_search($a['step_key'],$alg_cfg_order); $bi = array_search($b['step_key'],$alg_cfg_order);
-            return (($ai===false)?999:$ai) - (($bi===false)?999:$bi);
-        });
-    }
-    if ( ! empty( $alg_steps_via_raw ) && ! empty( $alg_cfg_order ) ) {
-        usort( $alg_steps_via_raw, function($a,$b) use($alg_cfg_order) {
-            $ai = array_search($a['step_key'],$alg_cfg_order); $bi = array_search($b['step_key'],$alg_cfg_order);
-            return (($ai===false)?999:$ai) - (($bi===false)?999:$bi);
-        });
-    }
-
-    // Prepend _view row to DIRECT journey, _landing + _view to VIA-LANDING journey
-    if ( ! empty( $imp_view_direct ) ) array_unshift( $imp_steps_direct_raw, ['step_key' => '_view', 'cnt' => $imp_view_direct] );
-    if ( ! empty( $alg_view_direct ) ) array_unshift( $alg_steps_direct_raw, ['step_key' => '_view', 'cnt' => $alg_view_direct] );
-    if ( ! empty( $imp_view_via ) )    array_unshift( $imp_steps_via_raw,    ['step_key' => '_view', 'cnt' => $imp_view_via] );
-    if ( ! empty( $alg_view_via ) )    array_unshift( $alg_steps_via_raw,    ['step_key' => '_view', 'cnt' => $alg_view_via] );
-    if ( ! empty( $imp_landing_cnt ) ) array_unshift( $imp_steps_via_raw,    ['step_key' => '_landing', 'cnt' => $imp_landing_cnt] );
-    if ( ! empty( $alg_landing_cnt ) ) array_unshift( $alg_steps_via_raw,    ['step_key' => '_landing', 'cnt' => $alg_landing_cnt] );
-
-    // Append complete row to each
-    if ( ! empty( $imp_comp_direct ) ) $imp_steps_direct_raw[] = ['step_key' => '_complete', 'cnt' => $imp_comp_direct];
-    if ( ! empty( $alg_comp_direct ) ) $alg_steps_direct_raw[] = ['step_key' => '_complete', 'cnt' => $alg_comp_direct];
-    if ( ! empty( $imp_comp_via ) )    $imp_steps_via_raw[]    = ['step_key' => '_complete', 'cnt' => $imp_comp_via];
-    if ( ! empty( $alg_comp_via ) )    $alg_steps_via_raw[]    = ['step_key' => '_complete', 'cnt' => $alg_comp_via];
-
-    $imp_has_landing       = ! empty( $imp_landing_cnt );
-    $alg_has_landing       = ! empty( $alg_landing_cnt );
-    $imp_landing_configured = ! empty( array_filter( (array)( $s['imp_landing_pages'] ?? [] ) ) );
-    $alg_landing_configured = ! empty( array_filter( (array)( $s['alg_landing_pages'] ?? [] ) ) );
-
-    // ── Fill in canonical steps with 0 counts so all questions are always visible ──
-    $cfg_fill_funnel = function( $rows, $canonical, $top_keys = [], $bottom_keys = [] ) {
-        $by_key = [];
-        foreach ( $rows as $r ) $by_key[ $r['step_key'] ] = (int) $r['cnt'];
-        $out = [];
-        foreach ( $top_keys as $k ) {
-            if ( isset( $by_key[ $k ] ) ) $out[] = [ 'step_key' => $k, 'cnt' => $by_key[ $k ] ];
-        }
-        foreach ( $canonical as $k ) {
-            $out[] = [ 'step_key' => $k, 'cnt' => $by_key[ $k ] ?? 0 ];
-        }
-        foreach ( $bottom_keys as $k ) {
-            if ( isset( $by_key[ $k ] ) ) $out[] = [ 'step_key' => $k, 'cnt' => $by_key[ $k ] ];
-        }
-        return $out;
-    };
-    $cfg_fill_dropoff = function( $rows, $canonical ) {
-        $by_key = [];
-        foreach ( $rows as $r ) $by_key[ $r['step_key'] ] = (int) $r['drop_offs'];
-        $out = [];
-        foreach ( $canonical as $k ) {
-            $out[] = [ 'step_key' => $k, 'drop_offs' => $by_key[ $k ] ?? 0 ];
-        }
-        return $out;
-    };
-    if ( $ev_table_exists ) {
-        $imp_steps_direct_raw = $cfg_fill_funnel( $imp_steps_direct_raw ?? [], $imp_natural_order, ['_view'], ['_complete'] );
-        $imp_steps_via_raw    = $cfg_fill_funnel( $imp_steps_via_raw    ?? [], $imp_natural_order, ['_landing','_view'], ['_complete'] );
-        $alg_steps_direct_raw = $cfg_fill_funnel( $alg_steps_direct_raw ?? [], $alg_cfg_order,     ['_view'], ['_complete'] );
-        $alg_steps_via_raw    = $cfg_fill_funnel( $alg_steps_via_raw    ?? [], $alg_cfg_order,     ['_landing','_view'], ['_complete'] );
-        $imp_exits_raw        = $cfg_fill_dropoff( $imp_exits_raw       ?? [], $imp_natural_order );
-        $alg_exits_raw        = $cfg_fill_dropoff( $alg_exits_raw       ?? [], $alg_cfg_order );
-    }
-
-    // ── HTML output ──
-    ob_start();
-    ?>
-    <style>
-    .cfg-an-tabnav{display:inline-flex;gap:2px;background:#f1f5f9;border-radius:10px;padding:4px;margin-bottom:22px;flex-wrap:wrap;}
-    .cfg-an-tabnav button{background:transparent;border:none;padding:9px 18px;font-size:13px;font-weight:600;color:#64748b;cursor:pointer;border-radius:7px;transition:background .15s,color .15s,box-shadow .15s;display:inline-flex;align-items:center;gap:6px;}
-    .cfg-an-tabnav button:hover{color:#1d2327;background:rgba(255,255,255,.55);}
-    .cfg-an-tabnav button.active{background:#fff;color:#2271b1;box-shadow:0 1px 3px rgba(0,0,0,.08);}
-    .cfg-an-tab-content{display:none;}
-    .cfg-an-tab-content.active{display:block;}
-    </style>
-    <div class="cfg-an-tabnav">
-        <button type="button" data-an-tab="all" class="active">All Forms</button>
-        <button type="button" data-an-tab="implant">Implant Estimator<?php if ($imp_has_landing ?? false): ?> <span style="font-size:10px;color:#6366f1;">●</span><?php endif; ?></button>
-        <button type="button" data-an-tab="aligner">Aligner Quiz<?php if ($alg_has_landing ?? false): ?> <span style="font-size:10px;color:#6366f1;">●</span><?php endif; ?></button>
-        <button type="button" data-an-tab="contact">Contact Form</button>
-    </div>
-
-    <div class="cfg-an-tab-content active" data-an-tab="all">
-    <div class="cfg-an-grid">
-        <!-- Submissions chart -->
-        <div class="cfg-an-card cfg-an-full">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:18px;gap:20px;">
-                <div>
-                    <div style="font-size:15px;font-weight:700;color:#1d2327;margin-bottom:3px;line-height:1.2;">Daily Submissions</div>
-                    <div style="font-size:11.5px;color:#9ca3af;line-height:1.4;">Form submissions per day · <?= esc_html($an_label) ?></div>
-                </div>
-                <?php $peak = max(0, $max_daily ?? 0); ?>
-                <div style="display:flex;gap:18px;align-items:flex-start;flex-shrink:0;">
-                    <div style="text-align:right;">
-                        <div style="font-size:24px;font-weight:700;color:#2271b1;line-height:1;"><?= (int)($total_30 ?? 0) ?></div>
-                        <div style="font-size:10px;color:#9ca3af;text-transform:uppercase;letter-spacing:.06em;margin-top:5px;font-weight:600;">Total</div>
-                    </div>
-                    <div style="text-align:right;">
-                        <div style="font-size:24px;font-weight:700;color:#1d2327;line-height:1;"><?= (int)$peak ?></div>
-                        <div style="font-size:10px;color:#9ca3af;text-transform:uppercase;letter-spacing:.06em;margin-top:5px;font-weight:600;">Peak day</div>
-                    </div>
-                </div>
-            </div>
-            <div class="cfg-bar-chart">
-            <?php
-            $form_colors = ['contact' => '#2271b1', 'aligner' => '#7c3aed', 'implant' => '#0891b2'];
-            $form_names  = ['contact' => 'Contact Form', 'aligner' => 'Aligner Quiz', 'implant' => 'Implant Estimator'];
-            foreach ( $daily_filled as $d ):
-                $bar_pct = $d['cnt'] > 0 ? round( $d['cnt'] / $max_daily * 100 ) : 0;
-            ?>
-                <div class="cfg-bar-col">
-                    <div class="cfg-bar-tip">
-                        <div style="font-weight:700;margin-bottom:4px;"><?= esc_html($d['day_full']) ?></div>
-                        <div style="color:#9ca3af;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;font-weight:600;">Total: <strong style="color:#fff;font-size:13px;letter-spacing:0;text-transform:none;"><?= (int)$d['cnt'] ?></strong></div>
-                        <?php foreach ( ['contact', 'aligner', 'implant'] as $ft ): $c = $d['forms'][$ft] ?? 0; ?>
-                        <div class="cfg-bar-tip-row" style="color:<?= $c>0?'#fff':'#6b7280' ?>;">
-                            <span><span class="cfg-bar-tip-dot" style="background:<?= $form_colors[$ft] ?>;<?= $c===0?'opacity:.4;':'' ?>"></span><?= esc_html($form_names[$ft]) ?></span>
-                            <strong><?= $c ?></strong>
-                        </div>
-                        <?php endforeach; ?>
-                    </div>
-                    <?php if ( $d['cnt'] === 0 ): ?>
-                        <div class="cfg-bar" style="height:4px;background:#e5e7eb;"></div>
-                    <?php else: ?>
-                        <div class="cfg-bar-stack" style="height:<?= $bar_pct ?>%;">
-                            <?php foreach ( ['contact', 'aligner', 'implant'] as $ft ):
-                                $c = $d['forms'][$ft] ?? 0;
-                                if ( $c <= 0 ) continue;
-                            ?>
-                            <div style="flex:<?= $c ?>;background:<?= $form_colors[$ft] ?>;"></div>
-                            <?php endforeach; ?>
-                        </div>
-                    <?php endif; ?>
-                </div>
-            <?php endforeach; ?>
-            </div>
-            <!-- Legend -->
-            <div style="display:flex;gap:14px;margin-top:10px;font-size:11px;color:#6b7280;align-items:center;">
-                <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:8px;height:8px;border-radius:50%;background:#2271b1;"></span>Contact Form</span>
-                <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:8px;height:8px;border-radius:50%;background:#7c3aed;"></span>Aligner Quiz</span>
-                <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:8px;height:8px;border-radius:50%;background:#0891b2;"></span>Implant Estimator</span>
-                <span style="color:#9ca3af;margin-left:auto;">Hover any day for breakdown</span>
-            </div>
-            <div style="display:flex;justify-content:space-between;font-size:10px;color:#9ca3af;margin-top:4px;">
-                <?php $an_mid = (int)floor((count($daily_filled)-1)/2); ?>
-                <span><?= esc_html($daily_filled[0]['day']) ?></span>
-                <?php if (count($daily_filled)>2): ?><span><?= esc_html($daily_filled[$an_mid]['day']) ?></span><?php endif; ?>
-                <span><?= esc_html($daily_filled[count($daily_filled)-1]['day']) ?></span>
-            </div>
-        </div>
-
-        <!-- Traffic source -->
-        <div class="cfg-an-card">
-            <h3>Traffic Source</h3>
-            <?php foreach ( $src as $label => $count ):
-                $colors = ['Google Ads'=>'#4285f4','UTM Campaign'=>'#f59e0b','Direct / Organic'=>'#10b981'];
-                $pct = round($count/$src_total*100);
-            ?>
-            <div class="cfg-src-row">
-                <span style="width:8px;height:8px;border-radius:50%;background:<?= $colors[$label] ?>;flex-shrink:0;display:inline-block;"></span>
-                <span class="cfg-src-label"><?= esc_html($label) ?></span>
-                <div class="cfg-src-bar-bg"><div class="cfg-src-bar-fill" style="width:<?= $pct ?>%;background:<?= $colors[$label] ?>;"></div></div>
-                <span style="font-size:12px;color:#374151;width:60px;text-align:right;flex-shrink:0;white-space:nowrap;"><strong><?= $count ?></strong> <span style="color:#9ca3af;font-weight:400;"><?= $pct ?>%</span></span>
-            </div>
-            <?php endforeach; ?>
-        </div>
-
-        <!-- By form: split bar (leads vs fills) -->
-        <div class="cfg-an-card">
-            <h3>Form Leads &amp; Conversions <span style="font-size:11px;font-weight:400;color:#9ca3af;text-transform:none;letter-spacing:0;"><?= esc_html($an_label) ?></span></h3>
-            <?php
-            $fc_map = ['contact'=>'#2271b1','aligner'=>'#7c3aed','implant'=>'#0891b2'];
-            $fl_map = ['contact'=>'Contact Form','aligner'=>'Aligner Quiz','implant'=>'Implant Estimator'];
-            // Max entered across all forms (for bar scaling)
-            $all_entered_max = max(1, max(array_map(function($fk) use($cr_30d){ return $cr_30d[$fk]['start']??0; }, ['contact','aligner','implant'])));
-            foreach ( ['contact','aligner','implant'] as $fkey ):
-                $entered  = $cr_30d[$fkey]['start']    ?? 0;
-                $filled   = $cr_30d[$fkey]['complete'] ?? 0;
-                $visited  = $cr_30d[$fkey]['view']     ?? 0;
-                $rate     = $entered > 0 ? round($filled/$entered*100) : null;
-                $rcol     = $rate!==null ? ($rate>=50?'#16a34a':($rate>=25?'#f59e0b':'#dc2626')) : '#9ca3af';
-                $bar_total = round($entered / $all_entered_max * 100); // overall bar width relative to max form
-                $fill_pct  = $entered > 0 ? round($filled/$entered*100) : 0; // filled portion within the bar
-            ?>
-            <div style="margin-bottom:16px;">
-                <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px;">
-                    <span style="font-size:12px;font-weight:600;color:<?= $fc_map[$fkey] ?>;"><?= esc_html($fl_map[$fkey]) ?></span>
-                    <span style="font-size:12px;color:#374151;">
-                        <strong style="color:<?= $rcol ?>;"><?= $filled ?></strong> fills /
-                        <strong><?= $entered ?></strong> entered
-                        <?php if ($rate!==null): ?>&nbsp;<strong style="font-size:13px;color:<?= $rcol ?>;"><?= $rate ?>%</strong><?php endif; ?>
-                    </span>
-                </div>
-                <!-- Split bar: filled (form color) over entered (light), scaled to max -->
-                <div style="height:14px;border-radius:7px;background:#f3f4f6;overflow:hidden;">
-                    <div style="width:<?= $bar_total ?>%;height:100%;border-radius:7px;background:#e2e8f0;position:relative;">
-                        <div style="position:absolute;left:0;top:0;height:100%;width:<?= $fill_pct ?>%;background:<?= $fc_map[$fkey] ?>;border-radius:7px;"></div>
-                    </div>
-                </div>
-                <div style="font-size:10px;color:#9ca3af;margin-top:3px;"><?= $visited ?> unique visitors</div>
-            </div>
-            <?php endforeach; ?>
-            <p style="font-size:10px;color:#d1d5db;margin:4px 0 0;">Unique visitors = every unique person who opened the page (1 per person) · Entries = started interacting · Bar = fills ÷ entries</p>
-        </div>
-
-        <!-- GHL send rate -->
-        <div class="cfg-an-card">
-            <h3>GHL Send Rate</h3>
-            <?php $ghl_color=$success_pct>=90?'#16a34a':($success_pct>=70?'#f59e0b':'#dc2626'); ?>
-            <div style="display:flex;align-items:center;gap:24px;margin-bottom:18px;">
-                <div style="position:relative;width:80px;height:80px;flex-shrink:0;">
-                    <svg viewBox="0 0 36 36" style="width:80px;height:80px;transform:rotate(-90deg)">
-                        <circle cx="18" cy="18" r="15.9" fill="none" stroke="#f3f4f6" stroke-width="3.5"/>
-                        <circle cx="18" cy="18" r="15.9" fill="none" stroke="<?= $ghl_color ?>" stroke-width="3.5"
-                            stroke-dasharray="<?= $success_pct ?> 100" stroke-linecap="round"/>
-                    </svg>
-                    <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700;color:<?= $ghl_color ?>;"><?= $success_pct ?>%</div>
-                </div>
-                <div style="display:flex;flex-direction:column;gap:8px;">
-                    <div style="display:flex;align-items:center;gap:8px;">
-                        <span style="width:20px;height:20px;border-radius:50%;background:#dcfce7;display:flex;align-items:center;justify-content:center;font-size:11px;color:#16a34a;flex-shrink:0;">✓</span>
-                        <span style="font-size:13px;color:#374151;"><strong><?= $success_30 ?></strong> sent successfully</span>
-                    </div>
-                    <div style="display:flex;align-items:center;gap:8px;">
-                        <span style="width:20px;height:20px;border-radius:50%;background:#fee2e2;display:flex;align-items:center;justify-content:center;font-size:11px;color:#dc2626;flex-shrink:0;">✗</span>
-                        <span style="font-size:13px;color:#374151;"><strong><?= $errors_30 ?></strong> failed</span>
-                    </div>
-                </div>
-            </div>
-            <?php if ($errors_30>0): ?>
-            <a href="<?= esc_url(admin_url('admin.php?page='.CFG_SLUG.'&cfg_tab=entries&filter_status=error')) ?>" style="font-size:12px;color:#b91c1c;display:inline-flex;align-items:center;gap:4px;">View failed entries →</a>
-            <?php else: ?>
-            <p style="font-size:12px;color:#16a34a;margin:0;background:#f0fdf4;border-radius:6px;padding:8px 12px;">All submissions reached GHL successfully.</p>
-            <?php endif; ?>
-        </div>
-
-        <!-- Quick stats -->
-        <div class="cfg-an-card">
-            <h3>Quick Stats</h3>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-                <div class="cfg-an-stat-tile">
-                    <div class="cfg-an-stat-num"><?= $today_cnt ?></div>
-                    <div class="cfg-an-stat-lbl">Today</div>
-                </div>
-                <div class="cfg-an-stat-tile">
-                    <div class="cfg-an-stat-num"><?= $week_cnt ?></div>
-                    <div class="cfg-an-stat-lbl">This Week</div>
-                </div>
-                <div class="cfg-an-stat-tile" style="background:#eff6ff;">
-                    <div class="cfg-an-stat-num" style="color:#2271b1;"><?= $total_30 ?></div>
-                    <div class="cfg-an-stat-lbl" style="color:#93c5fd;"><?= esc_html($an_label) ?></div>
-                </div>
-                <div class="cfg-an-stat-tile">
-                    <div class="cfg-an-stat-num"><?= $all_time ?></div>
-                    <div class="cfg-an-stat-lbl">All Time</div>
-                </div>
-            </div>
-        </div>
-    </div><!-- /cfg-an-grid -->
-
-    <?php if (!$ev_table_exists): ?>
-    <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:14px 18px;font-size:13px;color:#92400e;margin-bottom:20px;">
-        ⏳ Conversion tracking activates after your next site visit. Data will appear here once the first form view is recorded.
-    </div>
-    </div><!-- /All Forms tab (no events branch) -->
-    <?php else:
-    // Helper
-    if (!function_exists('cfg_ev_cell')):
-    function cfg_ev_cell($map) {
-        $started=$map['start']??0; $comp=$map['complete']??0;
-        if (!$started && !$comp) return '<span style="color:#9ca3af;font-size:12px;">—</span>';
-        if (!$started) return '<div style="text-align:right;"><strong style="font-size:14px;color:#9ca3af;">—</strong><div style="font-size:11px;color:#9ca3af;margin-top:1px;">'.$comp.' filled</div></div>';
-        $pct=round($comp/$started*100);
-        $col=$pct>=50?'#16a34a':($pct>=25?'#f59e0b':'#dc2626');
-        return '<div style="text-align:right;"><strong style="font-size:14px;color:'.$col.';">'.$pct.'%</strong><div style="font-size:11px;color:#9ca3af;margin-top:1px;">'.$comp.' / '.$started.' entered</div></div>';
-    }
-    endif;
-    if (!function_exists('cfg_call_cell')):
-    function cfg_call_cell($range_cnt, $today_cnt, $range_sessions = 0) {
-        if (!$range_cnt && !$today_cnt) return '<div style="text-align:right;"><span style="color:#9ca3af;font-size:12px;">—</span></div>';
-        return '<div style="text-align:right;"><strong style="font-size:14px;color:#1d2327;">'.(int)$range_cnt.'</strong><div style="font-size:11px;color:#9ca3af;margin-top:1px;">'.(int)$range_sessions.' unique · '.(int)$today_cnt.' today</div></div>';
-    }
-    endif;
-    $cr_form_labels = ['_all'=>'All Forms','contact'=>'Contact Form','aligner'=>'Aligner Quiz','implant'=>'Implant Estimator'];
-    $cr_form_colors = ['_all'=>'#374151','contact'=>'#2271b1','aligner'=>'#7c3aed','implant'=>'#0891b2'];
-    // Calls on pages that aren't an implant/aligner landing page get their own row so the "All" total adds up.
-    if ( ! empty( $calls_range['site'] ) || ! empty( $calls_today['site'] ) ) {
-        $cr_form_labels['site'] = 'Other Pages (calls only)';
-        $cr_form_colors['site'] = '#6b7280';
-    }
-    ?>
-
-    <!-- Conversion Rate Table -->
-    <div class="cfg-an-card" style="margin-bottom:20px;">
-        <h3>Conversion Rate <span style="font-size:10px;font-weight:500;color:#c4b5fd;text-transform:none;letter-spacing:0;margin-left:4px;">fills ÷ entries · unique sessions</span></h3>
-        <table style="width:100%;border-collapse:collapse;font-size:13px;">
-            <thead>
-                <tr>
-                    <th style="text-align:left;padding:0 0 10px;color:#9ca3af;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;width:40%;border-bottom:1px solid #f3f4f6;">Form</th>
-                    <th style="text-align:right;padding:0 16px 10px 0;color:#9ca3af;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;border-bottom:1px solid #f3f4f6;">Today</th>
-                    <th style="text-align:right;padding:0 16px 10px 0;color:#9ca3af;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;border-bottom:1px solid #f3f4f6;"><?= esc_html($an_label) ?></th>
-                    <th style="text-align:right;padding:0 0 10px;color:#9ca3af;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;border-bottom:1px solid #f3f4f6;" title="Every tap on a phone link is counted; unique = distinct sessions">Call taps</th>
-                </tr>
-            </thead>
-            <tbody>
-            <?php foreach ($cr_form_labels as $key => $label):
-                $is_all = $key === '_all';
-            ?>
-            <tr style="border-bottom:1px solid #f3f4f6;<?= $is_all?'background:#fafafa;':'' ?>">
-                <td style="padding:11px 0 11px 10px;border-left:3px solid <?= $cr_form_colors[$key] ?>;<?= $is_all?'font-weight:700;':'' ?>color:<?= $cr_form_colors[$key] ?>;"><?= esc_html($label) ?></td>
-                <td style="padding:11px 16px 11px 0;"><?= cfg_ev_cell($cr_today[$key]??[]) ?></td>
-                <td style="padding:11px 16px 11px 0;"><?= cfg_ev_cell($cr_30d[$key]??[]) ?></td>
-                <td style="padding:11px 0;"><?= cfg_call_cell($calls_range[$key]??0, $calls_today[$key]??0, $call_sessions_range[$key]??0) ?></td>
-            </tr>
-            <?php endforeach; ?>
-            </tbody>
-        </table>
-        <p style="font-size:10px;color:#d1d5db;margin:12px 0 0;">Entered = sessions that started interacting · Unique visitors shown in Form Leads card · Call taps = every tap on a phone (tel:) link in the selected range (unique = distinct sessions), attributed to the landing page it happened on</p>
-    </div>
-
-    <!-- Conversion Rate Line Chart -->
-    <?php
-    $chart_days=[];
-    for ($i=0;$i<$an_days;$i++) {
-        $d=date('Y-m-d',strtotime("+{$i} days",strtotime($an_from)));
-        $s=$daily_ev_map[$d]['start']??0; $c=$daily_ev_map[$d]['complete']??0;
-        $chart_days[]=[ 'day'=>date('M j',strtotime($d)), 'rate'=>$s>0?round($c/$s*100):null, 'views'=>$s, 'comp'=>$c ];
-    }
-    $has_chart_data = count(array_filter(array_column($chart_days,'rate'),fn($r)=>$r!==null))>0;
-    $chart_total    = count($chart_days);
-    $chart_max_i    = max(1,$chart_total-1);
-    ?>
-    <div class="cfg-an-card" style="margin-bottom:20px;">
-        <h3>Conversion Rate — <?= esc_html($an_label) ?> <span style="font-size:11px;font-weight:400;color:#9ca3af;text-transform:none;letter-spacing:0;">fills ÷ entries, all forms</span></h3>
-        <?php if (!$has_chart_data): ?>
-        <p style="font-size:13px;color:#9ca3af;margin:0;">No conversion data yet — visit your forms to start tracking.</p>
-        <?php else: ?>
-        <div style="position:relative;height:140px;margin-bottom:8px;">
-            <svg viewBox="0 0 600 120" style="width:100%;height:100%;overflow:visible;" preserveAspectRatio="none">
-                <?php foreach ([0,25,50,75,100] as $pct): $y=110-$pct*1.1; ?>
-                <line x1="0" y1="<?= $y ?>" x2="600" y2="<?= $y ?>" stroke="#f3f4f6" stroke-width="1"/>
-                <?php endforeach; ?>
-                <?php
-                $segments=[]; $cur_seg=[];
-                foreach ($chart_days as $i => $d) {
-                    $x=round($i/$chart_max_i*600,1);
-                    if ($d['rate']!==null) { $y=round(110-$d['rate']*1.1,1); $cur_seg[]=$x.','.$y; }
-                    else { if ($cur_seg) {$segments[]=$cur_seg;$cur_seg=[];} }
-                }
-                if ($cur_seg) $segments[]=$cur_seg;
-                foreach ($segments as $seg): if (count($seg)<2) continue;
-                ?>
-                <polyline points="<?= implode(' ',$seg) ?>" fill="none" stroke="#2271b1" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-                <?php endforeach; ?>
-                <?php foreach ($chart_days as $i => $d):
-                    if ($d['rate']===null) continue;
-                    $x=round($i/$chart_max_i*600,1); $y=round(110-$d['rate']*1.1,1);
-                ?>
-                <circle cx="<?= $x ?>" cy="<?= $y ?>" r="3.5" fill="#2271b1" stroke="#fff" stroke-width="1.5">
-                    <title><?= esc_attr($d['day']) ?>: <?= $d['rate'] ?>% (<?= $d['comp'] ?> filled / <?= $d['views'] ?> entered)</title>
-                </circle>
-                <?php endforeach; ?>
-            </svg>
-            <div style="position:absolute;top:0;left:-32px;height:100%;display:flex;flex-direction:column;justify-content:space-between;font-size:10px;color:#9ca3af;pointer-events:none;">
-                <span>100%</span><span>75%</span><span>50%</span><span>25%</span><span>0%</span>
-            </div>
-        </div>
-        <div style="display:flex;justify-content:space-between;font-size:10px;color:#9ca3af;padding-left:0;">
-            <?php $chart_mid=(int)floor(($chart_total-1)/2); ?>
-            <span><?= esc_html($chart_days[0]['day']) ?></span>
-            <?php if ($chart_total>2): ?><span><?= esc_html($chart_days[$chart_mid]['day']) ?></span><?php endif; ?>
-            <span><?= esc_html($chart_days[$chart_total-1]['day']) ?></span>
-        </div>
-        <?php endif; ?>
-    </div>
-
-    </div><!-- /All Forms tab -->
-
-    <?php
-    $imp_step_labels = [
-        '_landing' => $s['imp_an_lbl_landing']  ?? 'Marketing page visit (came from landing page)',
-        '_view'    => $s['imp_an_lbl_view']     ?? 'Visitor reached the implant estimator page',
-        '_complete'=> $s['imp_an_lbl_complete'] ?? 'Submitted form (became a lead)',
-        'intro'  =>'Intro screen','router'=>'Clicked "Get My Estimate" → path selection','summary'=>'Summary (reached estimate)',
-        'a1'=>'[Single] Where is the tooth located?','a2'=>'[Single] How long has the tooth been missing?',
-        'a3'=>'[Single] Bone graft needed?','a4'=>'[Single] Describe your situation',
-        'm1'=>'[Multi] How many teeth to replace?','m2'=>'[Multi] Where are the teeth located?',
-        'm3'=>'[Multi] How long have teeth been missing?','m4'=>'[Multi] Bone graft needed?','m5'=>'[Multi] Describe your situation',
-        'b1'=>'[Full Arch] Which arch to replace?','b2'=>'[Full Arch] Describe your situation','b3'=>'[Full Arch] How long have teeth been missing?',
-        'ins'=>'Do you have dental insurance?','offer'=>'Special offer screen','lead'=>'Contact / lead form',
-        'result-single'=>'Result page (single tooth)','result-multiple'=>'Result page (multiple teeth)','result-fullarch'=>'Result page (full arch)',
-    ];
-
-    // Reusable renderer for the drop-off card
-    $cfg_render_dropoff = function($title, $subtitle, $rows, $labels) {
-        $total = array_sum(array_column($rows, 'drop_offs'));
-        $max   = max(1, !empty($rows) ? max(array_map('intval', array_column($rows, 'drop_offs'))) : 1);
-        echo '<div class="cfg-an-card" style="margin-bottom:20px;border-top:3px solid #f87171;">';
-        echo '<div style="margin-bottom:18px;"><div style="font-size:15px;font-weight:700;color:#dc2626;margin-bottom:3px;line-height:1.2;">'.esc_html($title).'</div><div style="font-size:11.5px;color:#9ca3af;line-height:1.4;">'.esc_html($subtitle).'</div></div>';
-        if ($total === 0) {
-            echo '<p style="font-size:13px;color:#9ca3af;margin:0 0 14px;">No drop-offs yet — when a visitor leaves the form without completing, the last step they reached will be tracked here.</p>';
-        } else {
-            echo '<p style="font-size:12.5px;color:#6b7280;margin:0 0 16px;"><strong style="color:#1d2327;font-size:14px;">'.$total.'</strong> session'.($total!==1?'s':'').' left without completing.</p>';
-        }
-        foreach ($rows as $row) {
-            $n     = (int) $row['drop_offs'];
-            $lbl   = $labels[$row['step_key']] ?? $row['step_key'];
-            $share = $total > 0 ? round($n / $total * 100) : 0;
-            $barW  = round($n / $max * 100);
-            $is0   = $n === 0;
-            $color = $is0 ? '#cbd5e1' : ($share >= 30 ? '#dc2626' : ($share >= 15 ? '#f59e0b' : '#6b7280'));
-            $lblc  = $is0 ? '#cbd5e1' : '#374151';
-            $op    = $is0 ? '0.18' : '1';
-            echo '<div class="cfg-src-row" style="align-items:center;">';
-            echo '<span style="width:280px;flex-shrink:0;font-size:12px;color:'.$lblc.';line-height:1.4;">'.esc_html($lbl).'</span>';
-            echo '<div class="cfg-src-bar-bg" style="flex:1;"><div class="cfg-src-bar-fill" style="width:'.max($barW,2).'%;background:'.$color.';opacity:'.$op.';"></div></div>';
-            echo '<span style="font-size:13px;font-weight:'.($is0?'500':'700').';color:'.$color.';width:38px;text-align:right;flex-shrink:0;">'.$share.'%</span>';
-            echo '<span style="font-size:11px;color:#9ca3af;width:48px;text-align:right;flex-shrink:0;">'.$n.' left</span>';
-            echo '</div>';
-        }
-        echo '</div>';
-    };
-
-    // Reusable renderer for a step-reach funnel card
-    $cfg_render_funnel = function($title, $subtitle, $rows, $color, $labels) {
-        $max = max(1, !empty($rows) ? max(array_map('intval', array_column($rows, 'cnt'))) : 1);
-        echo '<div class="cfg-an-card" style="margin-bottom:20px;border-top:3px solid '.$color.';">';
-        echo '<div style="margin-bottom:18px;"><div style="font-size:15px;font-weight:700;color:'.$color.';margin-bottom:3px;line-height:1.2;">'.esc_html($title).'</div><div style="font-size:11.5px;color:#9ca3af;line-height:1.4;">'.esc_html($subtitle).'</div></div>';
-        if (empty($rows)) {
-            echo '<p style="font-size:13px;color:#9ca3af;margin:0;">No data yet for this journey in the selected range.</p>';
-        } else {
-            foreach ($rows as $row) {
-                $lbl  = $labels[$row['step_key']] ?? $row['step_key'];
-                $cnt  = (int) $row['cnt'];
-                $pct  = round( $cnt / $max * 100 );
-                $is0  = $cnt === 0;
-                $lblc = $is0 ? '#cbd5e1' : '#374151';
-                $cntc = $is0 ? '#cbd5e1' : '#1d2327';
-                $op   = $is0 ? '0.18' : '1';
-                echo '<div class="cfg-src-row" style="align-items:center;">';
-                echo '<span style="width:280px;flex-shrink:0;font-size:12px;color:'.$lblc.';line-height:1.4;">'.esc_html($lbl).'</span>';
-                echo '<div class="cfg-src-bar-bg" style="flex:1;"><div class="cfg-src-bar-fill" style="width:'.max($pct,2).'%;background:'.$color.';opacity:'.$op.';"></div></div>';
-                echo '<span style="font-size:13px;font-weight:'.($is0?'500':'600').';color:'.$cntc.';width:32px;text-align:right;flex-shrink:0;">'.$cnt.'</span>';
-                echo '</div>';
-            }
-        }
-        echo '</div>';
-    };
-    ?>
-
-    <!-- ═══════════════════ IMPLANT ESTIMATOR TAB ═══════════════════ -->
-    <div class="cfg-an-tab-content" data-an-tab="implant">
-        <?php if ( $imp_landing_configured ): ?>
-        <?php if ( $imp_has_landing ): ?>
-        <?php $cfg_render_funnel(
-            'Funnel — Visitors from Landing Page',
-            'How visitors arriving from a configured marketing page move through the implant estimator. ' . $an_label . '.',
-            $imp_steps_via_raw,
-            '#6366f1',
-            $imp_step_labels
-        ); ?>
-        <?php else: ?>
-        <div class="cfg-an-card" style="margin-bottom:20px;border-top:3px solid #6366f1;background:#f8fafc;">
-            <div style="font-size:15px;font-weight:700;color:#6366f1;margin-bottom:3px;">Funnel — Visitors from Landing Page</div>
-            <div style="font-size:11.5px;color:#9ca3af;margin-bottom:14px;">Landing pages are configured, but no landing-page visits have been tracked yet in this range.</div>
-            <div style="font-size:12.5px;color:#475569;background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:12px 14px;line-height:1.6;">
-                <strong>Troubleshooting:</strong><br>
-                1. Visit the configured landing page <em>in the same browser tab</em>, then click through to the estimator. Tabs don't share session storage.<br>
-                2. View page source on the landing page and look for <code>&lt;!-- CFG Landing Tracker --&gt;</code> — it shows what the tracker sees.<br>
-                3. Make sure the landing page is NOT the same page as the estimator (they should be separate pages).<br>
-                4. Try in an incognito window if you've been testing — your old session may still be marked as "direct".
-            </div>
-        </div>
-        <?php endif; ?>
-        <?php endif; ?>
-        <?php $cfg_render_funnel(
-            'Funnel — Direct Visitors',
-            ($imp_has_landing ? 'Visitors who reached the estimator without going through a configured landing page. ' : 'Every visitor who reached the implant estimator. ') . $an_label . '.',
-            $imp_steps_direct_raw,
-            '#0891b2',
-            $imp_step_labels
-        ); ?>
-
-        <?php $cfg_render_dropoff(
-            'Drop-off Points',
-            'The last step each visitor reached before abandoning the implant estimator. ' . $an_label . '.',
-            $imp_exits_raw,
-            $imp_step_labels
-        ); ?>
-    </div><!-- /Implant tab -->
-
-    <?php
-    $alg_step_labels=[
-        '_landing' => $s['alg_an_lbl_landing']  ?? 'Marketing page visit (came from landing page)',
-        '_view'    => $s['alg_an_lbl_view']     ?? 'Visitor reached the aligner quiz page',
-        '_complete'=> $s['alg_an_lbl_complete'] ?? 'Submitted form (became a lead)',
-    ];
-    foreach ($alg_cfg as $i => $step) {
-        $fk=$step['field_key']??'';
-        $lbl=mb_strimwidth($step['question']??$step['title']??('Step '.($i+1)),0,50,'…');
-        $key=$fk ?: ('step_'.$i);
-        if ($key==='step_0') $lbl='Intro screen (clicked "Start Questions")';
-        $alg_step_labels[$key]=$lbl;
-    }
-    ?>
-
-    <!-- ═══════════════════ ALIGNER QUIZ TAB ═══════════════════ -->
-    <div class="cfg-an-tab-content" data-an-tab="aligner">
-        <?php if ( $alg_landing_configured ): ?>
-        <?php if ( $alg_has_landing ): ?>
-        <?php $cfg_render_funnel(
-            'Funnel — Visitors from Landing Page',
-            'How visitors arriving from a configured marketing page move through the aligner quiz. ' . $an_label . '.',
-            $alg_steps_via_raw,
-            '#6366f1',
-            $alg_step_labels
-        ); ?>
-        <?php else: ?>
-        <div class="cfg-an-card" style="margin-bottom:20px;border-top:3px solid #6366f1;background:#f8fafc;">
-            <div style="font-size:15px;font-weight:700;color:#6366f1;margin-bottom:3px;">Funnel — Visitors from Landing Page</div>
-            <div style="font-size:11.5px;color:#9ca3af;margin-bottom:14px;">Landing pages are configured, but no landing-page visits have been tracked yet in this range.</div>
-            <div style="font-size:12.5px;color:#475569;background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:12px 14px;line-height:1.6;">
-                <strong>Troubleshooting:</strong><br>
-                1. Visit the configured landing page (e.g. the Invisalign page) <em>in the same browser tab</em>, then click through to the aligner quiz. Tabs don't share session storage.<br>
-                2. View page source on the landing page and look for <code>&lt;!-- CFG Landing Tracker --&gt;</code> — it shows what the tracker sees.<br>
-                3. Make sure the landing page is NOT the same page as the aligner quiz (they should be separate pages).<br>
-                4. Try in an incognito window if you've been testing — your old session may still be marked as "direct".
-            </div>
-        </div>
-        <?php endif; ?>
-        <?php endif; ?>
-        <?php $cfg_render_funnel(
-            'Funnel — Direct Visitors',
-            ($alg_has_landing ? 'Visitors who reached the quiz without going through a configured landing page. ' : 'Every visitor who reached the aligner quiz. ') . $an_label . '.',
-            $alg_steps_direct_raw,
-            '#7c3aed',
-            $alg_step_labels
-        ); ?>
-
-    <!-- Aligner drop-off -->
-        <?php $cfg_render_dropoff(
-            'Drop-off Points',
-            'The last step each visitor reached before abandoning the aligner quiz. ' . $an_label . '.',
-            $alg_exits_raw,
-            $alg_step_labels
-        ); ?>
-    </div><!-- /Aligner tab -->
-
-    <!-- ═══════════════════ CONTACT FORM TAB ═══════════════════ -->
-    <div class="cfg-an-tab-content" data-an-tab="contact">
-        <div class="cfg-an-card" style="margin-bottom:20px;border-top:3px solid #2271b1;">
-            <div style="margin-bottom:18px;"><div style="font-size:15px;font-weight:700;color:#2271b1;margin-bottom:3px;line-height:1.2;">Contact Form Conversion</div><div style="font-size:11.5px;color:#9ca3af;line-height:1.4;">Visitors who reached the form, started filling, and submitted. <?= esc_html($an_label) ?>.</div></div>
-            <?php
-            $cf_view  = $cr_30d['contact']['view']     ?? 0;
-            $cf_start = $cr_30d['contact']['start']    ?? 0;
-            $cf_comp  = $cr_30d['contact']['complete'] ?? 0;
-            $cf_rate  = $cf_start > 0 ? round($cf_comp / $cf_start * 100) : null;
-            ?>
-            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px;">
-                <div style="background:#f8fafc;border-radius:10px;padding:16px;text-align:center;">
-                    <div style="font-size:24px;font-weight:700;color:#1d2327;line-height:1;"><?= $cf_view ?></div>
-                    <div style="font-size:10px;font-weight:600;color:#9ca3af;margin-top:6px;text-transform:uppercase;letter-spacing:.07em;">Page Loaded</div>
-                </div>
-                <div style="background:#f8fafc;border-radius:10px;padding:16px;text-align:center;">
-                    <div style="font-size:24px;font-weight:700;color:#1d2327;line-height:1;"><?= $cf_start ?></div>
-                    <div style="font-size:10px;font-weight:600;color:#9ca3af;margin-top:6px;text-transform:uppercase;letter-spacing:.07em;">Started Filling</div>
-                </div>
-                <div style="background:#eff6ff;border-radius:10px;padding:16px;text-align:center;">
-                    <div style="font-size:24px;font-weight:700;color:#2271b1;line-height:1;"><?= $cf_comp ?></div>
-                    <div style="font-size:10px;font-weight:600;color:#93c5fd;margin-top:6px;text-transform:uppercase;letter-spacing:.07em;">Submitted</div>
-                </div>
-            </div>
-            <?php if ( $cf_rate !== null ): ?>
-            <div style="font-size:13px;color:#374151;">Conversion rate: <strong style="color:<?= $cf_rate>=50?'#16a34a':($cf_rate>=25?'#f59e0b':'#dc2626') ?>;"><?= $cf_rate ?>%</strong> · <?= $cf_comp ?> of <?= $cf_start ?> people who started filling submitted</div>
-            <?php else: ?>
-            <div style="font-size:13px;color:#9ca3af;">No conversion data yet for this range.</div>
-            <?php endif; ?>
-        </div>
-    </div><!-- /Contact tab -->
-
-    <?php endif; // ev_table_exists ?>
-    <?php
-    return ob_get_clean();
 }
 
 function cfg_ajax_analytics_refresh() {
     check_ajax_referer( 'cfg_analytics_nonce', 'nonce' );
     if ( ! current_user_can( 'manage_options' ) ) wp_send_json_error( 'Unauthorized.' );
-    $range = cfg_analytics_resolve_range(
-        sanitize_key( $_POST['preset'] ?? '1m' ),
-        sanitize_text_field( $_POST['from'] ?? '' ),
-        sanitize_text_field( $_POST['to']   ?? '' )
-    );
-    wp_send_json_success( [ 'html' => cfg_render_analytics_inner( $range ), 'label' => $range['label'], 'preset' => $range['preset'] ] );
+    $st = function_exists( 'cfg_an_state_from' ) ? cfg_an_state_from( $_POST ) : [
+        'range' => cfg_analytics_resolve_range( sanitize_key( $_POST['preset'] ?? '1m' ), sanitize_text_field( $_POST['from'] ?? '' ), sanitize_text_field( $_POST['to'] ?? '' ) ),
+        'form' => '', 'cmp' => '', 'win' => 14,
+    ];
+    $range = $st['range'];
+    wp_send_json_success( [
+        'html'   => cfg_render_analytics_inner( $range, $st ),
+        'label'  => $range['label'],
+        'preset' => $range['preset'],
+        'from'   => $range['from'],
+        'to'     => $range['to'],
+    ] );
 }
 
 function cfg_ajax_check_ghl_fields() {
@@ -2199,6 +1359,7 @@ function cfg_log_entry( $form_type, $first, $last, $email, $phone, $meta = [], $
         ],
         [ '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' ]
     );
+    $entry_id = $wpdb->insert_id;
 
     // ── GHL error alert ──
     if ( $ghl_status === 'error' ) {
@@ -2217,6 +1378,7 @@ function cfg_log_entry( $form_type, $first, $last, $email, $phone, $meta = [], $
             . admin_url( 'admin.php?page=' . CFG_SLUG . '&cfg_tab=entries' )
         );
     }
+    return (int) $entry_id;
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -6507,7 +5669,12 @@ function cfg_settings_page() {
 
     <?php
     // ── Analytics panel ──
-    $an_range = cfg_analytics_resolve_range( '1m' ); // default; AJAX overrides client-side
+    // The view (range, form, compare) is kept in the URL, so a reload or a shared link opens the same view.
+    $an_state = function_exists( 'cfg_an_state_from' )
+        ? cfg_an_state_from( $_GET )
+        : [ 'range' => cfg_analytics_resolve_range( '1m' ), 'form' => '', 'cmp' => '', 'win' => 14 ];
+    $an_range = $an_state['range'];
+    $an_btn   = function ( $preset ) use ( $an_range ) { return $an_range['preset'] === $preset ? ' class="active"' : ''; };
 
     ?>
 
@@ -6552,26 +5719,28 @@ function cfg_settings_page() {
     <!-- Range bar — fully JS-driven, no page reload -->
     <div class="cfg-an-range-bar" id="cfg-an-range-bar">
         <span>Date range</span>
-        <button data-preset="today">Today</button>
-        <button data-preset="yesterday">Yesterday</button>
-        <button data-preset="1w">Last 1 week</button>
-        <button data-preset="2w">Last 2 weeks</button>
-        <button data-preset="1m" class="active">Last 1 month</button>
-        <button data-preset="3m">Last 3 months</button>
-        <button data-preset="1y">Last 1 year</button>
-        <button data-preset="custom" id="cfg-an-custom-btn">Custom</button>
-        <span class="cfg-custom-wrap" id="cfg-an-custom-wrap" style="display:none;">
-            <input type="date" id="cfg-an-from">
+        <button type="button" data-preset="today"<?= $an_btn( 'today' ) ?>>Today</button>
+        <button type="button" data-preset="yesterday"<?= $an_btn( 'yesterday' ) ?>>Yesterday</button>
+        <button type="button" data-preset="1w"<?= $an_btn( '1w' ) ?>>Last 1 week</button>
+        <button type="button" data-preset="2w"<?= $an_btn( '2w' ) ?>>Last 2 weeks</button>
+        <button type="button" data-preset="1m"<?= $an_btn( '1m' ) ?>>Last 1 month</button>
+        <button type="button" data-preset="3m"<?= $an_btn( '3m' ) ?>>Last 3 months</button>
+        <button type="button" data-preset="1y"<?= $an_btn( '1y' ) ?>>Last 1 year</button>
+        <button type="button" data-preset="custom" id="cfg-an-custom-btn"<?= $an_btn( 'custom' ) ?>>Custom</button>
+        <span class="cfg-custom-wrap" id="cfg-an-custom-wrap" style="display:<?= $an_range['preset'] === 'custom' ? 'flex' : 'none' ?>;">
+            <label for="cfg-an-from" class="screen-reader-text">From</label>
+            <input type="date" id="cfg-an-from" value="<?= esc_attr( $an_range['from'] ) ?>" max="<?= esc_attr( current_time( 'Y-m-d' ) ) ?>">
             <span style="font-size:12px;color:#6b7280;">to</span>
-            <input type="date" id="cfg-an-to">
-            <button id="cfg-an-go" style="background:#2271b1;color:#fff;border-color:#2271b1;">Go</button>
+            <label for="cfg-an-to" class="screen-reader-text">To</label>
+            <input type="date" id="cfg-an-to" value="<?= esc_attr( $an_range['to'] ) ?>" max="<?= esc_attr( current_time( 'Y-m-d' ) ) ?>">
+            <button type="button" id="cfg-an-go" style="background:#2271b1;color:#fff;border-color:#2271b1;">Go</button>
         </span>
-        <span id="cfg-an-label" style="font-size:12px;color:#6b7280;margin-left:auto;">Last 30 days</span>
+        <span id="cfg-an-label" style="font-size:12px;color:#6b7280;margin-left:auto;"><?= esc_html( $an_range['label'] ) ?></span>
         <span id="cfg-an-spinner" style="display:none;font-size:12px;color:#6b7280;">Loading…</span>
     </div>
 
     <div id="cfg-analytics-body">
-        <?= cfg_render_analytics_inner( $an_range ) ?>
+        <?= cfg_render_analytics_inner( $an_range, $an_state ) ?>
     </div>
 
         </div><!-- /cfg-panel-body -->
@@ -6706,32 +5875,59 @@ function cfg_settings_page() {
         if (/^#[0-9a-f]{6}$/i.test(val)) { var el = document.getElementById(pickerId); if (el) el.value = val; }
     }
 
-    /* ── Analytics range-bar ── */
+    /* ── Analytics: range bar, form tabs, compare links, change history forms ──
+       The whole view lives in the URL (cfg_an_range / _from / _to / _form / _cmp / _win),
+       so a reload or a shared link opens the same thing. Links inside the body are real
+       links (they work without JS); with JS they reload just the analytics body. */
     var CFG_AN_NONCE = '<?= wp_create_nonce("cfg_analytics_nonce") ?>';
+    var cfgAnState = <?= wp_json_encode( [
+        'preset' => $an_range['preset'], 'from' => $an_range['from'], 'to' => $an_range['to'],
+        'form'   => $an_state['form'], 'cmp' => $an_state['cmp'], 'win' => (int) $an_state['win'],
+    ] ) ?>;
 
-    function cfgAnalyticsLoad(preset, from, to) {
+    function cfgAnSyncUrl() {
+        try {
+            var u = new URL(window.location.href);
+            ['cfg_an_range','cfg_an_from','cfg_an_to','cfg_an_form','cfg_an_cmp','cfg_an_win','cfg_ch_msg'].forEach(function(k){ u.searchParams.delete(k); });
+            u.searchParams.set('cfg_tab', 'analytics');
+            u.searchParams.set('cfg_an_range', cfgAnState.preset);
+            if (cfgAnState.preset === 'custom') { u.searchParams.set('cfg_an_from', cfgAnState.from); u.searchParams.set('cfg_an_to', cfgAnState.to); }
+            if (cfgAnState.form) u.searchParams.set('cfg_an_form', cfgAnState.form);
+            if (cfgAnState.cmp)  { u.searchParams.set('cfg_an_cmp', cfgAnState.cmp); u.searchParams.set('cfg_an_win', String(cfgAnState.win || 14)); }
+            history.replaceState(null, '', u.pathname + u.search + u.hash);
+        } catch(e) {}
+    }
+
+    function cfgAnalyticsLoad(preset, from, to, scrollTo) {
         var bar     = document.getElementById('cfg-an-range-bar');
         var body    = document.getElementById('cfg-analytics-body');
         var label   = document.getElementById('cfg-an-label');
         var spinner = document.getElementById('cfg-an-spinner');
         if (!bar || !body) return;
+        if (preset) { cfgAnState.preset = preset; cfgAnState.from = from || ''; cfgAnState.to = to || ''; }
         bar.querySelectorAll('[data-preset]').forEach(function(b) {
-            b.classList.toggle('active', b.getAttribute('data-preset') === preset);
+            b.classList.toggle('active', b.getAttribute('data-preset') === cfgAnState.preset);
         });
         if (spinner) spinner.style.display = 'inline';
         var data = new URLSearchParams({
             action: 'cfg_analytics_refresh',
             nonce:  CFG_AN_NONCE,
-            preset: preset,
-            from:   from || '',
-            to:     to   || ''
+            preset: cfgAnState.preset,
+            from:   cfgAnState.preset === 'custom' ? (cfgAnState.from || '') : '',
+            to:     cfgAnState.preset === 'custom' ? (cfgAnState.to   || '') : '',
+            form:   cfgAnState.form || '',
+            cmp:    cfgAnState.cmp  || '',
+            win:    String(cfgAnState.win || 14)
         });
         fetch(ajaxurl, { method: 'POST', credentials: 'same-origin', body: data })
             .then(function(r) { return r.json(); })
             .then(function(j) {
-                if (j.success) {
+                if (j && j.success) {
                     body.innerHTML = j.data.html;
                     if (label) label.textContent = j.data.label;
+                    if (j.data.preset === 'custom') { cfgAnState.from = j.data.from; cfgAnState.to = j.data.to; }
+                    cfgAnSyncUrl();
+                    if (scrollTo) { var t = document.getElementById(scrollTo); if (t) t.scrollIntoView({behavior:'smooth', block:'start'}); }
                 }
             })
             .catch(function() {})
@@ -6763,38 +5959,46 @@ function cfg_settings_page() {
         }
     })();
 
-    /* ── Per-form analytics sub-tabs (All Forms / Implant / Aligner / Contact) ── */
     (function(){
         var body = document.getElementById('cfg-analytics-body');
         if (!body) return;
-        function applyAnSubtab(name) {
-            var nav   = body.querySelector('.cfg-an-tabnav');
-            if (!nav) return;
-            var btn = nav.querySelector('button[data-an-tab="'+name+'"]');
-            if (!btn) { name = 'all'; btn = nav.querySelector('button[data-an-tab="all"]'); }
-            if (!btn) return;
-            nav.querySelectorAll('button[data-an-tab]').forEach(function(b){
-                b.classList.toggle('active', b.getAttribute('data-an-tab') === name);
-            });
-            body.querySelectorAll('.cfg-an-tab-content').forEach(function(c){
-                c.classList.toggle('active', c.getAttribute('data-an-tab') === name);
-            });
-            try { sessionStorage.setItem('cfg_an_subtab', name); } catch(e){}
-        }
-        // Delegated click handler (survives AJAX innerHTML replacements)
         body.addEventListener('click', function(e){
-            var btn = e.target && e.target.closest && e.target.closest('.cfg-an-tabnav button[data-an-tab]');
-            if (!btn) return;
-            applyAnSubtab(btn.getAttribute('data-an-tab'));
+            var t = e.target && e.target.closest ? e.target : null;
+            if (!t) return;
+            /* Form tabs, compare / window / exit links: reload just the analytics body. */
+            var a = t.closest('a[data-cfg-an]');
+            if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
+                try {
+                    var u = new URL(a.href, window.location.href), q = u.searchParams;
+                    e.preventDefault();
+                    cfgAnState.form = q.get('cfg_an_form') || '';
+                    cfgAnState.cmp  = q.get('cfg_an_cmp')  || '';
+                    cfgAnState.win  = parseInt(q.get('cfg_an_win') || '14', 10) || 14;
+                    cfgAnalyticsLoad(q.get('cfg_an_range') || cfgAnState.preset, q.get('cfg_an_from') || '', q.get('cfg_an_to') || '',
+                        cfgAnState.cmp ? 'cfg-ch-compare' : (u.hash ? u.hash.slice(1) : ''));
+                } catch(err) { /* fall back to following the link */ }
+                return;
+            }
+            /* Change history: show / hide the add and edit forms (plain POST forms). */
+            var tg = t.closest('.cfg-ch-toggle-add, .cfg-ch-toggle-edit');
+            if (tg) {
+                var f = document.getElementById(tg.getAttribute('aria-controls'));
+                if (!f) return;
+                var open = f.hasAttribute('hidden');
+                if (open) f.removeAttribute('hidden'); else f.setAttribute('hidden', '');
+                tg.setAttribute('aria-expanded', open ? 'true' : 'false');
+                if (open) { var i = f.querySelector('input:not([type="hidden"]), select, textarea'); if (i) i.focus(); }
+                return;
+            }
+            var c = t.closest('.cfg-ch-cancel');
+            if (c) {
+                var form = c.closest('.cfg-ch-form');
+                if (!form) return;
+                form.setAttribute('hidden', '');
+                var btn = body.querySelector('[aria-controls="' + form.id + '"]');
+                if (btn) { btn.setAttribute('aria-expanded', 'false'); btn.focus(); }
+            }
         });
-        function restore() {
-            var saved = null;
-            try { saved = sessionStorage.getItem('cfg_an_subtab'); } catch(e){}
-            if (saved) applyAnSubtab(saved);
-        }
-        restore();
-        // Re-apply after AJAX refresh swaps the inner HTML
-        new MutationObserver(restore).observe(body, { childList: true });
     })();
 
     /* ── Tab restore (must run after cfgTab is defined) ── */
@@ -6804,6 +6008,12 @@ function cfg_settings_page() {
         if (activeTab) {
             var tab = document.querySelector('.cfg-nav-item[onclick*="cfgTab(this,\'' + activeTab + '\')"]');
             if (tab) tab.click();
+        }
+        // Back from adding / editing a change, or a compare link: bring that part into view.
+        if (activeTab === 'analytics') {
+            var target = params.get('cfg_an_cmp') ? 'cfg-ch-compare' : (window.location.hash === '#cfg-change-history' ? 'cfg-change-history' : '');
+            var el = target && document.getElementById(target);
+            if (el) setTimeout(function(){ el.scrollIntoView({block:'start'}); }, 50);
         }
     })();
 
@@ -7142,7 +6352,8 @@ function cfg_shortcode( $atts = [], $embed = false ) {
                 utmterm_custom:     _getParam('utmterm_custom'),
                 gclid_custom:       _getParam('gclid_custom'),
                 cfg_landing:        <?= cfg_landing_url_js( 'contact' ) ?>,
-                src:                (function(){try{return sessionStorage.getItem('lead_src')||'';}catch(e){return '';}})()
+                src:                (function(){try{return sessionStorage.getItem('lead_src')||'';}catch(e){return '';}})(),
+                cb_sid:             (function(){try{return window.cfgCbSid ? window.cfgCbSid() : '';}catch(e){return '';}})()
             };
             btn.disabled = true; lbl.textContent = 'Sending\u2026';
             <?= cfg_fresh_nonce_js() ?>
@@ -7161,9 +6372,9 @@ function cfg_shortcode( $atts = [], $embed = false ) {
                     cfgTrContact('complete','');
                     if (REDIRECT) { utmRedirect(REDIRECT); }
                     else { form.reset(); okBox.style.display='block'; }
-                } else { showErr(d.data||'Submission failed. Please try again.'); }
+                } else { cfgVt('error',{step:'details',step_n:1,error:'submit_failed: '+String(d.data||'').slice(0,150)}); showErr(d.data||'Submission failed. Please try again.'); }
             })
-            .catch(function(){ btn.disabled=false; lbl.textContent=BTN_TXT; showErr('Something went wrong. Please call us at '+PHONE+'.'); });
+            .catch(function(){ cfgVt('error',{step:'details',step_n:1,error:'network_error'}); btn.disabled=false; lbl.textContent=BTN_TXT; showErr('Something went wrong. Please call us at '+PHONE+'.'); });
         }
 
         form.addEventListener('submit', function(e){
@@ -7228,6 +6439,7 @@ function cfg_shortcode( $atts = [], $embed = false ) {
             }
 
             if (invalid.length) {
+                cfgVt('error',{step:'details',step_n:1,error:'invalid: '+invalid.map(function(el){ return el.name||el.id||'field'; }).join(',')});
                 showErr(invalid.length === 1 ? 'Please fix the highlighted field below.' : 'Please fix the ' + invalid.length + ' highlighted fields below.');
                 try { invalid[0].focus({preventScroll:true}); invalid[0].scrollIntoView({behavior:'smooth',block:'center'}); } catch(e) {}
                 return;
@@ -7243,7 +6455,24 @@ function cfg_shortcode( $atts = [], $embed = false ) {
         function cfgTrContact(ev,sk){ var fd=new FormData(); fd.append('action','cfg_track'); fd.append('form_type','contact'); fd.append('event_type',ev); fd.append('step_key',sk||''); fd.append('session_id',_cfgSidContact); fd.append('page_id',<?= cfg_page_id_js() ?>); fd.append('page_url',location.href.split('#')[0]); fetch(AJAX,{method:'POST',body:fd}).catch(function(){}); }
         if (!sessionStorage.getItem('cfg_v_contact')) { sessionStorage.setItem('cfg_v_contact','1'); cfgTrContact('view',''); }
         var _cfgContactStarted=false;
-        form.addEventListener('focusin',function(){ if(!_cfgContactStarted){_cfgContactStarted=true;cfgTrContact('start','');} },true);
+        form.addEventListener('focusin',function(){ if(!_cfgContactStarted){_cfgContactStarted=true;cfgTrContact('start',''); cfgVt('form_start',{step:'details',step_n:1});} },true);
+
+        /* ── Visit tracking (Claude Bridge) — optional, guarded, never blocks the form ── */
+        <?= cfg_vt_js() ?>
+        var CFG_VT_VER = <?= wp_json_encode( cfg_vt_ver( 'contact' ) ) ?>;
+        function cfgVt(ev, x){ try { var d={form:'contact',ver:CFG_VT_VER}; if(x){ for(var k in x){ if(Object.prototype.hasOwnProperty.call(x,k)) d[k]=x[k]; } } window.cfgCbTrack(ev,d); } catch(e){} }
+        cfgVt('form_view');
+        cfgVt('step',{step:'details',step_n:1});
+        // Choice fields only (patient type, treatment) — never what someone typed.
+        form.addEventListener('change',function(e){
+            try {
+                var t=e.target; if(!t||(t.name!=='patient_type'&&t.name!=='treatment')) return;
+                var bits=[], pt=form.querySelector('[name="patient_type"]:checked'), tr=form.querySelector('select[name="treatment"]');
+                if(pt&&pt.value) bits.push('patient_type='+pt.value);
+                if(tr&&tr.value) bits.push('treatment='+tr.value);
+                if(bits.length) cfgVt('answer',{step:'details',step_n:1,answer:bits.join('; ')});
+            } catch(err){}
+        },true);
     })();
     </script>
     <?php
@@ -7762,6 +6991,7 @@ function cfg_ajax_submit() {
     if ( $s['spam_honeypot'] === '1' ) {
         $hp = sanitize_text_field( $_POST['cfg_hp'] ?? '' );
         if ( ! empty( $hp ) ) {
+            cfg_vt_spam( 'contact', 'honeypot' );
             wp_send_json_error( 'Submission blocked.' );
         }
     }
@@ -7770,6 +7000,7 @@ function cfg_ajax_submit() {
     if ( ! empty( $s['spam_recaptcha_secret'] ) ) {
         $rc_token = sanitize_text_field( $_POST['cfg_rc'] ?? '' );
         if ( empty( $rc_token ) ) {
+            cfg_vt_spam( 'contact', 'recaptcha_missing' );
             wp_send_json_error( 'reCAPTCHA verification missing. Please try again.' );
         }
         $rc_resp = wp_remote_post( 'https://www.google.com/recaptcha/api/siteverify', [
@@ -7779,6 +7010,7 @@ function cfg_ajax_submit() {
         if ( ! is_wp_error( $rc_resp ) ) {
             $rc_data = json_decode( wp_remote_retrieve_body( $rc_resp ), true );
             if ( empty( $rc_data['success'] ) || ( isset( $rc_data['score'] ) && $rc_data['score'] < 0.5 ) ) {
+                cfg_vt_spam( 'contact', 'recaptcha_low_score' );
                 wp_send_json_error( 'reCAPTCHA score too low. Please try again.' );
             }
         }
@@ -7864,6 +7096,7 @@ function cfg_ajax_submit() {
 
     if ( is_wp_error( $response ) ) {
         error_log( '[CFG] GHL request failed: ' . $response->get_error_message() );
+        cfg_vt_submit( 'contact', 0, null, 'GHL request failed: ' . $response->get_error_message() );
         wp_send_json_error( 'Could not reach the CRM. Please try again in a moment.' );
     }
 
@@ -7889,7 +7122,8 @@ function cfg_ajax_submit() {
     $entry_meta['_ghl_response']    = $body;
     error_log( '[CFG Contact] sent customFields: ' . wp_json_encode( $custom_fields ) );
     error_log( '[CFG Contact] GHL HTTP ' . $code . ': ' . wp_json_encode( $body ) );
-    cfg_log_entry( 'contact', $first, $last, $email, $phone, $entry_meta, $ghl_ok ? 'ok' : 'error' );
+    $cfg_entry_id = cfg_log_entry( 'contact', $first, $last, $email, $phone, $entry_meta, $ghl_ok ? 'ok' : 'error' );
+    cfg_vt_submit( 'contact', $cfg_entry_id, $body, $ghl_ok ? '' : ( $body['message'] ?? ( 'HTTP ' . $code ) ) );
 
     if ( $ghl_ok ) {
         wp_send_json_success( 'Contact created.' );
@@ -8795,6 +8029,15 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
     if (!sessionStorage.getItem('cfg_v_aligner')) { sessionStorage.setItem('cfg_v_aligner','1'); cfgTrAligner('view',''); }
     var _cfgAlgStarted=false;
 
+    /* ── Visit tracking (Claude Bridge) — optional, guarded, never blocks the quiz ── */
+    <?= cfg_vt_js() ?>
+    var CFG_VT_ON = <?= $v2 ? 'false' : 'true' ?>, CFG_VT_VER = <?= wp_json_encode( cfg_vt_ver( 'aligner' ) ) ?>;
+    function cfgVt(ev, x){ if(!CFG_VT_ON) return; /* v2 preview records nothing */ try { var d={form:'aligner',ver:CFG_VT_VER}; if(x){ for(var k in x){ if(Object.prototype.hasOwnProperty.call(x,k)) d[k]=x[k]; } } window.cfgCbTrack(ev,d); } catch(e){} }
+    function cfgVtKey(i){ try { var st=steps[i]; if(!st) return 'step_'+i; return st.dataset.key || ((st.dataset.type||'step')+'_'+i); } catch(e){ return 'step_'+i; } }
+    var _cfgVtStarted=false;
+    cfgVt('form_view');
+    cfgVt('step',{step:cfgVtKey(0),step_n:1});
+
     function goTo(n){
         if(n<0||n>=total) return;
         // Block forward navigation on choice steps when nothing is selected
@@ -8805,12 +8048,15 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
                 if (cards.length > 0 && !curStep.querySelector('.'+uid+'-card.alg-sel')) {
                     var grid = curStep.querySelector('.'+uid+'-choices,.'+uid+'-img2,.'+uid+'-img3');
                     if (grid) { grid.style.animation='none'; void grid.offsetWidth; grid.style.animation=uid+'_shake 0.4s ease'; }
+                    cfgVt('error',{step:cfgVtKey(cur),error:'no_choice'});
                     return;
                 }
             }
         }
         if (!_cfgAlgStarted && n > 0) { _cfgAlgStarted=true; cfgTrAligner('start','step_0'); }
         if (n > 0) { var _sk = steps[n] ? (steps[n].dataset.key||('step_'+n)) : ('step_'+n); cfgTrAligner('step',_sk); }
+        if (!_cfgVtStarted && n > 0) { _cfgVtStarted=true; cfgVt('form_start',{step:cfgVtKey(cur),step_n:cur+1}); }
+        cfgVt('step',{step:cfgVtKey(n),step_n:n+1});
         cur=n;
         if(steps[cur] && steps[cur].dataset.type==='v2_results') v2Results();
         if(steps[cur] && (steps[cur].dataset.type==='v2_name'||steps[cur].dataset.type==='v2_phone')){
@@ -8869,6 +8115,7 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
         step.querySelectorAll('.'+uid+'-card').forEach(function(c){ c.classList.remove('alg-sel'); });
         card.classList.add('alg-sel');
         if(key){ if(answerOrder.indexOf(key)<0) answerOrder.push(key); answers[key]=card.dataset.value; }
+        cfgVt('answer',{step:cfgVtKey(cur),step_n:cur+1,answer:card.dataset.value||''});
         setTimeout(function(){ goTo(cur+1); }, 360);
     };
 
@@ -8878,6 +8125,7 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
         step.querySelectorAll('.'+uid+'-card').forEach(function(c){ c.classList.remove('alg-sel'); });
         card.classList.add('alg-sel');
         if(key){ if(answerOrder.indexOf(key)<0) answerOrder.push(key); answers[key]=card.dataset.value; }
+        cfgVt('answer',{step:cfgVtKey(cur),step_n:cur+1,answer:card.dataset.value||''});
         setTimeout(function(){ goTo(cur+1); }, 400);
     };
 
@@ -8981,6 +8229,7 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
                 invalid.push(phEl);
             }
             if(invalid.length){
+                cfgVt('error',{step:cfgVtKey(cur),error:'invalid: '+invalid.map(function(el){ return el.name||el.id||'field'; }).join(',')});
                 showErr(invalid.length===1 ? 'Please fix the highlighted field below.' : 'Please fix the '+invalid.length+' highlighted fields below.');
                 try{ invalid[0].focus({preventScroll:true}); invalid[0].scrollIntoView({behavior:'smooth',block:'center'}); }catch(e){}
                 return;
@@ -8999,6 +8248,7 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
             ['utmcampaign_custom','utmmedium_custom','utmcontent_custom','utmkeyword_custom','utmterm_custom','gclid_custom'].forEach(function(k){ _fd.append(k,_gp(k)); });
             _fd.append('cfg_landing', <?= cfg_landing_url_js( 'aligner' ) ?>);
             _fd.append('src', (function(){try{return sessionStorage.getItem('lead_src')||'';}catch(e){return '';}})());
+            try { _fd.append('cb_sid', window.cfgCbSid ? window.cfgCbSid() : ''); } catch(e) {}
             <?= cfg_fresh_nonce_js() ?>
             window.cfgFreshNonce(ajaxUrl, 'cfg_aligner_submit', _fd.get('alg_nonce')).then(function(n){ _fd.set('alg_nonce', n); return fetch(ajaxUrl,{method:'POST',body:_fd}); })
             .then(function(r){ return r.json(); })
@@ -9014,11 +8264,13 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
                             '</div>';
                     }
                 } else {
+                    cfgVt('error',{step:cfgVtKey(cur),error:'submit_failed: '+String(res.data||'').slice(0,150)});
                     showErr(res.data||'Something went wrong. Please try again.');
                     sbtn.disabled=false; slbl.textContent=sTxt;
                 }
             })
             .catch(function(){
+                cfgVt('error',{step:cfgVtKey(cur),error:'network_error'});
                 showErr('Connection error. Please call us directly.');
                 sbtn.disabled=false; slbl.textContent=sTxt;
             });
@@ -9101,6 +8353,7 @@ function cfg_aligner_ajax_submit() {
 
     // Honeypot
     if ( $s['spam_honeypot'] === '1' && ! empty( $_POST['alg_hp'] ) ) {
+        cfg_vt_spam( 'aligner', 'honeypot' );
         wp_send_json_error( 'Submission blocked.' );
     }
 
@@ -9170,6 +8423,7 @@ function cfg_aligner_ajax_submit() {
     ] );
 
     if ( is_wp_error( $response ) ) {
+        cfg_vt_submit( 'aligner', 0, null, 'GHL request failed: ' . $response->get_error_message() );
         wp_send_json_error( 'Could not reach the CRM. Please try again.' );
     }
 
@@ -9193,7 +8447,8 @@ function cfg_aligner_ajax_submit() {
     $entry_meta['_ghl_response']    = $body;
     error_log( '[CFG Aligner] sent customFields: ' . wp_json_encode( $custom ) );
     error_log( '[CFG Aligner] GHL HTTP ' . $code . ': ' . wp_json_encode( $body ) );
-    cfg_log_entry( 'aligner', $first, $last, $email, $phone, $entry_meta, $ghl_ok ? 'ok' : 'error' );
+    $cfg_entry_id = cfg_log_entry( 'aligner', $first, $last, $email, $phone, $entry_meta, $ghl_ok ? 'ok' : 'error' );
+    cfg_vt_submit( 'aligner', $cfg_entry_id, $body, $ghl_ok ? '' : ( $body['message'] ?? ( 'HTTP ' . $code ) ) );
 
     if ( $ghl_ok ) {
         wp_send_json_success( 'Contact created.' );
@@ -10208,6 +9463,7 @@ $_sections_col = $result_sections_html
 
   /* ── NAVIGATE ── */
   function navigate(panelId) {
+    cfgVtStart();
     navHistory.push(currentPanel);
     var m = msgs[panelId] || ['Loading\u2026', ''];
     var curEl  = document.getElementById(uid + '-panel-' + currentPanel);
@@ -10241,6 +9497,7 @@ $_sections_col = $result_sections_html
       showPanel(panelId);
       updateStepBar(panelId);
       cfgTrImp('step', panelId);
+      cfgVt('step', {step: panelId, step_n: navHistory.length + 1});
       if (panelId === 'summary') buildSummary();
       if (panelId === 'result-single' || panelId === 'result-multiple' || panelId === 'result-fullarch') renderResult(panelId);
     }, 1700);
@@ -10249,6 +9506,7 @@ $_sections_col = $result_sections_html
   function goBack() {
     if (!navHistory.length) return;
     currentPanel = navHistory.pop();
+    cfgVt('step', {step: currentPanel, step_n: navHistory.length + 1});
     showPanel(currentPanel);
     updateStepBar(currentPanel);
     updateSidebar();
@@ -10261,6 +9519,8 @@ $_sections_col = $result_sections_html
       cfgTrImp('start','');
       var sb=document.getElementById(uid+'-sidebar'); if(sb){ sb.style.opacity='0'; sb.style.display='flex'; requestAnimationFrame(function(){ sb.style.transition='opacity .4s ease'; sb.style.opacity='1'; }); }
     }
+    cfgVtStart();
+    cfgVt('answer', {step: currentPanel, step_n: navHistory.length + 1, answer: String(label || val || '')});
     s.answers[key]  = val;
     s.answersL[key] = label;
     if (key === 'router') {
@@ -10464,6 +9724,7 @@ $_sections_col = $result_sections_html
       invalid.push(phEl);
     }
     if (invalid.length) {
+      cfgVt('error', {step: currentPanel, error: 'invalid: ' + invalid.map(function(el){ return String(el.id || 'field').replace(uid + '-', ''); }).join(',')});
       try { invalid[0].focus({preventScroll:true}); invalid[0].scrollIntoView({behavior:'smooth',block:'center'}); } catch(e) {}
       return;
     }
@@ -10476,7 +9737,7 @@ $_sections_col = $result_sections_html
     var phElL = phEl;
     <?php if($honeypot): ?>
     var hp = document.getElementById(uid + '-hp');
-    if (hp && hp.value) { isSubmitting = false; return; }
+    if (hp && hp.value) { cfgVt('spam', {step: currentPanel, spam: 'honeypot'}); isSubmitting = false; return; }
     <?php endif; ?>
     var btn = document.getElementById(uid + '-reveal-btn');
     if (btn) { btn.disabled = true; btn.style.opacity = '0.6'; btn.style.cursor = 'not-allowed'; }
@@ -10489,6 +9750,7 @@ $_sections_col = $result_sections_html
     fd.append('cfg_landing', <?= cfg_landing_url_js( 'implant' ) ?>);
     fd.append('src', (function(){try{return sessionStorage.getItem('lead_src')||'';}catch(e){return '';}})());
     fd.append('imp_nonce', config.nonce);
+    try { fd.append('cb_sid', window.cfgCbSid ? window.cfgCbSid() : ''); } catch(e) {}
     fd.append('firstName', fn);
     fd.append('lastName',  ln);
     fd.append('email',     em);
@@ -10529,9 +9791,11 @@ $_sections_col = $result_sections_html
         isSubmitting = false;
         if (btn) { btn.disabled = false; btn.style.opacity = '1'; btn.style.cursor = 'pointer'; }
         if (d.success) cfgTrImp('complete',''); // only count as complete when server confirmed
+        else cfgVt('error', {step: 'lead', error: 'submit_failed: ' + String((d && d.data) || '').slice(0,150)});
         _nav();
       })
       .catch(function(){
+        cfgVt('error', {step: 'lead', error: 'network_error'});
         isSubmitting = false;
         if (btn) { btn.disabled = false; btn.style.opacity = '1'; btn.style.cursor = 'pointer'; }
         _nav(); // still navigate to result on network error, but don't count as complete
@@ -10556,16 +9820,35 @@ $_sections_col = $result_sections_html
   function cfgTrImp(ev,sk){ var fd=new FormData(); fd.append('action','cfg_track'); fd.append('form_type','implant'); fd.append('event_type',ev); fd.append('step_key',sk||''); fd.append('session_id',_cfgSidImp); fd.append('page_id',<?= cfg_page_id_js() ?>); fd.append('page_url',location.href.split('#')[0]); fetch(config.ajaxUrl,{method:'POST',body:fd}).catch(function(){}); }
   var _cfgImpStarted=false;
 
+  /* ── Visit tracking (Claude Bridge) — optional, guarded, never blocks the estimator ── */
+  <?= cfg_vt_js() ?>
+  var CFG_VT_VER = <?= wp_json_encode( cfg_vt_ver( 'implant' ) ) ?>;
+  var _cfgVtStarted = false;
+  function cfgVtStart(){ if (_cfgVtStarted) return; _cfgVtStarted = true; cfgVt('form_start', {step: currentPanel, step_n: navHistory.length + 1}); }
+  function cfgVt(ev, x){ try { var d={form:'implant',ver:CFG_VT_VER}; if(x){ for(var k in x){ if(Object.prototype.hasOwnProperty.call(x,k)) d[k]=x[k]; } } window.cfgCbTrack(ev,d); } catch(e){} }
+
   /* ── INIT ── */
   var initialized = false;
   function init() {
     if (initialized) return;
     initialized = true;
     if (!sessionStorage.getItem('cfg_v_implant')) { sessionStorage.setItem('cfg_v_implant','1'); cfgTrImp('view',''); }
+    cfgVt('form_view');
+    cfgVt('step', {step: 'intro', step_n: 1});
     showPanel('intro');
     updateStepBar('intro');
     var form = document.getElementById(uid + '-lead-form');
     if (form) form.addEventListener('submit', handleSubmit);
+    // The browser's own required-field check stops the submit before handleSubmit runs: record it too.
+    if (form) {
+      var _vtInv = [], _vtInvT = null;
+      form.addEventListener('invalid', function(e){
+        try {
+          _vtInv.push(String((e.target && e.target.id) || 'field').replace(uid + '-', ''));
+          if (!_vtInvT) _vtInvT = setTimeout(function(){ cfgVt('error', {step: 'lead', error: 'invalid: ' + _vtInv.join(',')}); _vtInv = []; _vtInvT = null; }, 0);
+        } catch(err) {}
+      }, true);
+    }
     ['firstName','lastName','email','phone'].forEach(function(f){
       var el = document.getElementById(uid + '-' + f);
       if (el) el.addEventListener('input', checkValidity);
@@ -10578,6 +9861,7 @@ $_sections_col = $result_sections_html
   window[uid + 'BookCTA']     = handleCTABook;
   window[uid + 'OfferChoice'] = function(choice) {
     s.offerChoice = choice;
+    cfgVt('answer', {step: 'offer', step_n: navHistory.length + 1, answer: String(choice || '')});
     navigate('lead');
   };
 
@@ -10606,6 +9890,7 @@ function cfg_implant_ajax_submit() {
 
     // Honeypot
     if ( $s['spam_honeypot'] === '1' && ! empty( $_POST['imp_hp'] ) ) {
+        cfg_vt_spam( 'implant', 'honeypot' );
         wp_send_json_error( 'Submission blocked.' );
     }
 
@@ -10711,6 +9996,7 @@ function cfg_implant_ajax_submit() {
     ] );
 
     if ( is_wp_error( $response ) ) {
+        cfg_vt_submit( 'implant', 0, null, 'GHL request failed: ' . $response->get_error_message() );
         wp_send_json_error( 'Could not reach the CRM. Please try again.' );
     }
 
@@ -10743,7 +10029,8 @@ function cfg_implant_ajax_submit() {
     $entry_meta['_ghl_response']    = $body;
     error_log( '[CFG Implant] sent customFields: ' . wp_json_encode( $custom ) );
     error_log( '[CFG Implant] GHL HTTP ' . $code . ': ' . wp_json_encode( $body ) );
-    cfg_log_entry( 'implant', $first, $last, $email, $phone, $entry_meta, $ghl_ok ? 'ok' : 'error' );
+    $cfg_entry_id = cfg_log_entry( 'implant', $first, $last, $email, $phone, $entry_meta, $ghl_ok ? 'ok' : 'error' );
+    cfg_vt_submit( 'implant', $cfg_entry_id, $body, $ghl_ok ? '' : ( $body['message'] ?? ( 'HTTP ' . $code ) ) );
 
     if ( $ghl_ok ) {
         wp_send_json_success( 'Contact created.' );
@@ -11421,6 +10708,91 @@ function submitToServer(path, cb){
 add_action( 'wp_ajax_cfg_review_submit',        'cfg_review_ajax_submit' );
 add_action( 'wp_ajax_nopriv_cfg_review_submit', 'cfg_review_ajax_submit' );
 
+// ═══════════════════════════════════════════════════════════════
+//  VISIT-LEVEL TRACKING — Claude Bridge visit tracker (1.13.0+)
+//  Browser: window.cbTrack(event, data) / window.cbSid(); server: cb_track_event().
+//  Every call is optional and guarded: with no bridge (or tracking switched off)
+//  nothing happens, and nothing here can stop a submission. No personal data is
+//  ever sent: field names and picked options only, never what someone typed.
+// ═══════════════════════════════════════════════════════════════
+
+/**
+ * "<plugin version>/<first 6 of md5 of that form's questions, steps and settings>",
+ * so every event says exactly which version of the form the visitor saw.
+ */
+function cfg_vt_ver( $form ) {
+    static $cache = [];
+    $form = (string) $form;
+    if ( isset( $cache[ $form ] ) ) return $cache[ $form ];
+    $hash = '000000';
+    try {
+        $s = get_option( CFG_OPTION, [] );
+        if ( ! is_array( $s ) ) $s = [];
+        $s   += cfg_defaults();
+        $pick = [];
+        foreach ( $s as $k => $v ) {
+            $k = (string) $k;
+            // Credentials, admin-only analytics labels and tracking lists don't change the form.
+            if ( preg_match( '/^(ghl_|spam_recaptcha_)|^(imp|alg)_an_lbl_|_landing_pages$/', $k ) ) continue;
+            $imp = strpos( $k, 'imp_' ) === 0;
+            $alg = strpos( $k, 'alg_' ) === 0;
+            $oth = strpos( $k, 'bm_' ) === 0 || strpos( $k, 'ty_' ) === 0;
+            if ( ( $form === 'implant' && $imp ) || ( $form === 'aligner' && $alg ) || ( $form === 'contact' && ! $imp && ! $alg && ! $oth ) ) {
+                $pick[ $k ] = $v;
+            }
+        }
+        if ( $form === 'aligner' ) $pick['_steps'] = cfg_aligner_get();
+        ksort( $pick );
+        $hash = substr( md5( (string) wp_json_encode( $pick ) ), 0, 6 );
+    } catch ( \Throwable $e ) {}
+    return $cache[ $form ] = CFG_VERSION . '/' . $hash;
+}
+
+/** One server-side event for this visit (the visit id comes from the form as cb_sid). */
+function cfg_vt_event( array $e ) {
+    if ( ! function_exists( 'cb_track_event' ) ) return;
+    try {
+        $sid     = isset( $_POST['cb_sid'] ) && is_string( $_POST['cb_sid'] ) ? wp_unslash( $_POST['cb_sid'] ) : '';
+        $e['sid'] = preg_match( '/^[A-Za-z0-9]{8,40}$/', $sid ) ? $sid : '';
+        if ( $e['sid'] === '' ) return;
+        cb_track_event( $e );
+    } catch ( \Throwable $t ) {}
+}
+
+/** After the GHL call: the submission, its entry id, the GHL contact id or the GHL error. */
+function cfg_vt_submit( $form, $entry_id, $body, $error = '' ) {
+    $ghl_id = '';
+    if ( is_array( $body ) ) {
+        $ghl_id = (string) ( ( is_array( $body['contact'] ?? null ) ? ( $body['contact']['id'] ?? '' ) : '' ) ?: ( $body['id'] ?? '' ) );
+    }
+    if ( is_array( $error ) ) $error = implode( ' ', array_filter( array_map( 'strval', array_filter( $error, 'is_scalar' ) ) ) );
+    cfg_vt_event( [
+        'ev'       => 'submit',
+        'form'     => $form,
+        'ver'      => cfg_vt_ver( $form ),
+        'entry_id' => $entry_id ? (string) $entry_id : '',
+        'ghl_id'   => is_scalar( $ghl_id ) ? (string) $ghl_id : '',
+        'error'    => substr( (string) $error, 0, 200 ),
+    ] );
+}
+
+function cfg_vt_spam( $form, $reason ) {
+    cfg_vt_event( [ 'ev' => 'spam', 'form' => $form, 'ver' => cfg_vt_ver( $form ), 'spam' => (string) $reason ] );
+}
+
+/**
+ * Browser helpers, printed once inside each form's script:
+ *  cfgCbTrack(ev, data) — calls window.cbTrack when the bridge is there; events
+ *    fired before it loads are queued and sent on window load; never throws.
+ *  cfgCbSid() — this visit's id for the submission ('' without the bridge).
+ */
+function cfg_vt_js() {
+    // The bridge prints cbTrack in <head>, so the queue is only a fallback for an unusual load order:
+    // it retries for ~2 seconds after window load, then gives up quietly (and stays capped at 60).
+    return "window.cfgCbTrack=window.cfgCbTrack||function(ev,d){try{if(window.cbTrack){window.cbTrack(ev,d);return;}var q=window.__cfgCbQ=window.__cfgCbQ||[];if(q.length<60)q.push([ev,d]);if(!window.__cfgCbW){window.__cfgCbW=1;var tries=0;var f=function(){try{if(!window.cbTrack){if(++tries<4){setTimeout(f,700);}else{window.__cfgCbQ=[];}return;}var x=window.__cfgCbQ||[];window.__cfgCbQ=[];for(var i=0;i<x.length;i++){try{window.cbTrack(x[i][0],x[i][1]);}catch(e1){}}}catch(e2){}};if(document.readyState==='complete'){setTimeout(f,0);}else{window.addEventListener('load',f);}}}catch(e){}};"
+         . "window.cfgCbSid=window.cfgCbSid||function(){try{return window.cbSid?String(window.cbSid()||''):'';}catch(e){return '';}};";
+}
+
 add_action( 'wp_ajax_cfg_track',        'cfg_ajax_track_event' );
 add_action( 'wp_ajax_nopriv_cfg_track', 'cfg_ajax_track_event' );
 
@@ -11747,4 +11119,18 @@ function cfg_lead_src(): array {
         return [];
     }
     return $out;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  ADMIN ANALYTICS (charts, change history, before/after compare)
+//  wp-admin only, and only when the files shipped: the front-end forms
+//  never depend on them. Loaded last so every constant above exists.
+// ═══════════════════════════════════════════════════════════════
+if ( is_admin() ) {
+    foreach ( [ 'analytics-data', 'analytics-history', 'analytics-page' ] as $cfg_inc ) {
+        $cfg_inc_file = plugin_dir_path( __FILE__ ) . 'includes/' . $cfg_inc . '.php';
+        if ( ! file_exists( $cfg_inc_file ) ) break;
+        require_once $cfg_inc_file;
+    }
+    unset( $cfg_inc, $cfg_inc_file );
 }
