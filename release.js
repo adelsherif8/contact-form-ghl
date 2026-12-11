@@ -67,10 +67,9 @@ console.log(`\n🚀 Releasing: v${currentVersion}  →  v${newVersion}\n`);
 
 // ── update plugin file ─────────────────────────────────────────
 
-const updatedPlugin = pluginContent.replace(
-  /^(\s*\*\s*Version:\s*)[\d.]+/m,
-  `$1${newVersion}`
-);
+const updatedPlugin = pluginContent
+  .replace(/^(\s*\*\s*Version:\s*)[\d.]+/m, `$1${newVersion}`)
+  .replace(/(define\(\s*'CFG_VERSION',\s*')[\d.]+(')/, `$1${newVersion}$2`);
 fs.writeFileSync(PLUGIN_FILE, updatedPlugin, 'utf8');
 console.log(`✅ Updated Version in contact-form-ghl.php → ${newVersion}`);
 
@@ -84,7 +83,7 @@ console.log(`✅ Updated package.json → ${newVersion}`);
 // ── git commit, tag, push ──────────────────────────────────────
 
 console.log('\n📦 Committing and tagging...\n');
-run(`git add contact-form-ghl.php package.json assets/ .github/`);
+run(`git add contact-form-ghl.php package.json assets/ includes/ .github/`);
 run(`git commit -m "Release v${newVersion}"`);
 run(`git tag v${newVersion}`);
 run(`git push origin main`);
