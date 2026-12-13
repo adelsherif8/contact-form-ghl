@@ -3,7 +3,7 @@
  * Plugin Name: Contact Form + GoHighLevel
  * Plugin URI: https://upwork.com/freelancers/adelsherif8
  * Description: Fully customizable contact form with GoHighLevel CRM integration. Use shortcode [contact_form_ghl].
- * Version:     2.6.57
+ * Version:     2.6.58
  * Author:      Adel Emad
  * Author URI:  https://upwork.com/freelancers/adelsherif8
  * License:     GPL-2.0+
@@ -11,7 +11,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
-define( 'CFG_VERSION', '2.6.57' );
+define( 'CFG_VERSION', '2.6.58' );
 define( 'CFG_SLUG',   'contact-form-ghl' );
 define( 'CFG_OPTION', 'cfg_settings' );
 define( 'CFG_ENTRIES_DB_VER', '1.0' );
@@ -6355,6 +6355,7 @@ function cfg_shortcode( $atts = [], $embed = false ) {
                 src:                (function(){try{return sessionStorage.getItem('lead_src')||'';}catch(e){return '';}})(),
                 cb_sid:             (function(){try{return window.cfgCbSid ? window.cfgCbSid() : '';}catch(e){return '';}})()
             };
+            form.querySelectorAll('input[name^="cfg_q["]').forEach(function(el){ if (el.value) payload[el.name] = el.value; });
             btn.disabled = true; lbl.textContent = 'Sending\u2026';
             <?= cfg_fresh_nonce_js() ?>
             window.cfgFreshNonce(AJAX, 'cfg_submit', NONCE).then(function(n){
@@ -7071,6 +7072,21 @@ function cfg_ajax_submit() {
         $val = sanitize_text_field( $_POST[ $post_key ] ?? '' );
         if ( $val !== '' ) $custom_fields[] = [ 'key' => $ghl_key, 'field_value' => $val ];
     }
+    // Optional extra answers from the page (e.g. a qualify quiz next to the form):
+    // cfg_q[<GHL fieldKey>]=<answer>. Keys must be plain field keys; reserved keys are skipped.
+    $cfg_q_meta = [];
+    $cfg_q_raw  = ( isset( $_POST['cfg_q'] ) && is_array( $_POST['cfg_q'] ) ) ? wp_unslash( $_POST['cfg_q'] ) : [];
+    $cfg_q_used = array_column( $custom_fields, 'key' );
+    foreach ( $cfg_q_raw as $q_key => $q_val ) {
+        if ( count( $cfg_q_meta ) >= 10 ) break;
+        $q_key = strtolower( (string) $q_key );
+        if ( ! preg_match( '/^[a-z0-9_]{2,64}$/', $q_key ) || in_array( $q_key, $cfg_q_used, true ) ) continue;
+        $q_val = is_scalar( $q_val ) ? mb_substr( sanitize_text_field( (string) $q_val ), 0, 255 ) : '';
+        if ( $q_val === '' ) continue;
+        $custom_fields[]           = [ 'key' => $q_key, 'field_value' => $q_val ];
+        $cfg_q_meta[ 'q_' . $q_key ] = $q_val;
+        $cfg_q_used[]              = $q_key;
+    }
 
     $payload = [
         'firstName'  => $first,
@@ -7117,6 +7133,7 @@ function cfg_ajax_submit() {
     $cfg_landing_url = cfg_lead_landing_url();
     if ( $cfg_landing_url !== '' ) $entry_meta['landing'] = $cfg_landing_url;
     $entry_meta = array_merge( $entry_meta, cfg_lead_src() ); // this visit's traffic source wins
+    if ( $cfg_q_meta ) $entry_meta = array_merge( $entry_meta, $cfg_q_meta );
     $entry_meta['_ghl_fields_sent'] = $custom_fields;
     $entry_meta['_ghl_http_code']   = $code;
     $entry_meta['_ghl_response']    = $body;
