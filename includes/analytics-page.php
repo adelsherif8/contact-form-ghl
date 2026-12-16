@@ -523,7 +523,7 @@ function cfg_an_cr_table( array $ctx ): void {
             <?php endforeach; ?>
             </tbody>
         </table></div>
-        <p style="font-size:10px;color:#d1d5db;margin:12px 0 0;">Entered = sessions that started interacting · Unique visitors shown in Form Leads card · Call taps = every tap on a phone (tel:) link <?= $cmp ? 'in the after window (unique = distinct sessions; "before" = taps in the before window)' : 'in the selected range (unique = distinct sessions)' ?>, attributed to the landing page it happened on</p>
+        <p style="font-size:10px;color:#d1d5db;margin:12px 0 0;">Started = people who began filling the form · Leads = forms actually sent · Call taps = taps on a phone number link <?= $cmp ? 'in the after window ("people" = different visitors; "before" = taps in the before window)' : 'in the selected range ("people" = different visitors)' ?></p>
     </div>
     <?php
 }
@@ -751,10 +751,14 @@ function cfg_an_contact_card( array $ctx ): void {
                     <div style="font-size:10px;font-weight:600;color:#93c5fd;margin-top:6px;text-transform:uppercase;letter-spacing:.07em;">Submitted</div>
                 </div>
             </div>
-            <?php if ( $rate !== null ): ?>
+            <?php if ( $rate !== null && $cp > $st ): ?>
+            <div style="font-size:13px;color:#92400e;background:#fffbeb;border-radius:6px;padding:8px 12px;margin-bottom:10px;">No reliable rate for this period: <?= (int) $cp ?> leads came in, but only <?= (int) $st ?> people were recorded starting the form, so some starts weren't tracked. The lead count is complete.</div>
+            <?php elseif ( $rate !== null ): ?>
             <div style="font-size:13px;color:#374151;margin-bottom:10px;">Conversion rate: <strong style="color:<?= $rate >= 50 ? '#16a34a' : ( $rate >= 25 ? '#f59e0b' : '#dc2626' ) ?>;"><?= (int) $rate ?>%</strong> · <?= (int) $cp ?> of <?= (int) $st ?> people who started filling submitted</div>
+            <?php elseif ( $cp > 0 ): ?>
+            <div style="font-size:13px;color:#9ca3af;margin-bottom:10px;">No rate: form starts weren't recorded in this period. The <?= (int) $cp ?> leads are still counted.</div>
             <?php else: ?>
-            <div style="font-size:13px;color:#9ca3af;margin-bottom:10px;">No conversion data yet for this range.</div>
+            <div style="font-size:13px;color:#9ca3af;margin-bottom:10px;">No leads in this period.</div>
             <?php endif; ?>
         <?php endforeach; ?>
     </div>
