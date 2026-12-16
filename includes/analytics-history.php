@@ -73,12 +73,14 @@ function cfg_ch_windows( string $change_date, int $win, string $today = '' ): ar
     $today = $today ?: current_time( 'Y-m-d' );
     $day   = substr( $change_date, 0, 10 );
 
-    $days_after = (int) floor( ( strtotime( $today ) - strtotime( $day ) ) / 86400 );
+    /* Full days only: the after window ends yesterday, because today isn't over yet. */
+    $days_after = max( 0, (int) floor( ( strtotime( $today ) - strtotime( $day ) ) / 86400 ) - 1 );
     $actual     = max( 0, min( $win, $days_after ) );
 
     return [
         'win'        => $win,
         'actual'     => $actual,
+        'days_after' => $days_after,
         'partial'    => $actual < $win,
         'change_day' => $day,
         'before'     => [
@@ -137,7 +139,7 @@ function cfg_ch_verdict( array $before, array $after, array $w ): array {
     if ( $w['actual'] > 0 && ( $mb * 2 > $w['actual'] || $ma * 2 > $w['actual'] ) ) {
         $side = $ma * 2 > $w['actual'] ? 'after' : 'before';
         return [ 'thin', 'Not enough data', 'muted',
-            sprintf( 'Most of the %s window (%d of %d days) has no visit data, so there are too few clean days to judge.',
+            sprintf( 'In the %s window, %d of %d days had leads but no recorded form start, so the conversion rate can\'t be judged. The lead counts are still complete.',
                 $side, $side === 'after' ? $ma : $mb, $w['actual'] ),
             $plain ];
     }
@@ -178,8 +180,18 @@ function cfg_ch_compare( array $change, int $win, string $form = '' ): array {
        divides complete leads by incomplete visits. */
     $gap_b  = cfg_an_gap_days( $w['before'][0], $w['before'][1], $form );
     $gap_a  = cfg_an_gap_days( $w['after'][0],  $w['after'][1],  $form );
-    $before = cfg_an_metrics( $w['before'][0], $w['before'][1], $form, $gap_b );
-    $after  = cfg_an_metrics( $w['after'][0],  $w['after'][1],  $form, $gap_a );
+    $before = cfg_an_metrics( $w['before'][0], $w['before'][1], $form );
+    $after  = cfg_an_metrics( $w['after'][0],  $w['after'][1],  $form );
+    /* Every lead stays counted. Only the conversion rates leave out days where a lead
+       arrived but no form start was recorded, so a rate can't exceed what really happened. */
+    foreach ( [ [ &$before, $w['before'], $gap_b ], [ &$after, $w['after'], $gap_a ] ] as $x ) {
+        if ( ! $x[2] ) continue;
+        $clean = cfg_an_metrics( $x[1][0], $x[1][1], $form, $x[2] );
+        $x[0]['conv']       = $clean['conv'];
+        $x[0]['conv_start'] = $clean['conv_start'];
+        $x[0]['untracked_leads'] = max( 0, (int) $x[0]['submitted'] - (int) $clean['submitted'] );
+    }
+    unset( $x );
     $before['missed_days'] = $gap_b;
     $after['missed_days']  = $gap_a;
 
@@ -391,7 +403,10 @@ function cfg_ch_render_compare( array $cmp, string $base_url, array $range = [] 
                 with <strong><?= esc_html( $fmt( $w['after'][0] ) ) ?>–<?= esc_html( $fmt( $w['after'][1] ) ) ?></strong> (after), <?= (int) $w['actual'] ?> days each, not your whole date range.
                 Leads in these windows: <strong><?= (int) $b['submitted'] ?></strong> before and <strong><?= (int) $a['submitted'] ?></strong> after<?php if ( null !== $in_range ): ?>,
                 out of <strong><?= (int) $in_range ?></strong> in <?= esc_html( $range['label'] ?? 'the selected range' ) ?><?php endif; ?>.
-                <?php if ( (int) $b['submitted'] + (int) $a['submitted'] < 5 ): ?> Too few leads to judge: try a longer window (30d or 90d) above.<?php endif; ?>
+                <?php if ( (int) $b['submitted'] + (int) $a['submitted'] < 5 ): ?>
+                    <?php if ( (int) ( $w['days_after'] ?? 0 ) > (int) $w['win'] ): ?> Too few leads to judge: try a longer window (30d or 90d) above.
+                    <?php else: ?> Too few leads to judge yet: only <?= (int) $w['actual'] ?> full days have passed since this change, so check back later.<?php endif; ?>
+                <?php endif; ?>
             <?php endif; ?>
         </div>
         <?php if ( (int) $w['actual'] === 0 ): ?>
@@ -405,9 +420,9 @@ function cfg_ch_render_compare( array $cmp, string $base_url, array $range = [] 
             if ( $mb ) $bits[] = count( $mb ) . ' from the before window (' . cfg_an_gap_label( $mb ) . ')';
             if ( $ma ) $bits[] = count( $ma ) . ' from the after window (' . cfg_an_gap_label( $ma ) . ')';
         ?>
-            <div class="cfg-ch-warn"><strong>Some days are left out.</strong>
-                Visits weren't recorded on <?= esc_html( implode( ' and ', $bits ) ) ?>, so those days aren't counted —
-                otherwise their leads would be divided by visits that don't exist and the rates would come out too high.</div>
+            <div class="cfg-ch-warn"><strong>Some days are left out of the conversion rates only.</strong>
+                A lead came in but nobody was recorded starting the form on <?= esc_html( implode( ' and ', $bits ) ) ?>.
+                Those leads are still counted in every number above; they are only skipped when working out the percentages, so a rate is never inflated.</div>
         <?php endif; ?>
 
         <?php if ( $cmp['overlap'] ) : ?>

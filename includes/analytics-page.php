@@ -86,6 +86,11 @@ function cfg_an_render( array $range, array $opts = [] ): string {
     if ( $cmp_id !== '' && cfg_ch_available() ) {
         try {
             $change = cfg_ch_get( $cmp_id );
+            /* A change made to one form is judged on that form, even when opened from "All Forms". */
+            if ( $change && $form === '' && in_array( (string) ( $change['form'] ?? '' ), cfg_an_forms(), true ) ) {
+                $form     = (string) $change['form'];
+                $base_url = cfg_an_base_url( $range, $form );
+            }
             if ( $change ) $cmp = cfg_ch_compare( $change, $win, $form );
         } catch ( \Throwable $e ) { $cmp = null; }
     }
@@ -325,7 +330,7 @@ function cfg_an_source_card( array $ctx ): void {
 function cfg_an_leads_card( array $ctx ): void {
     $fc = cfg_an_form_colors(); $fl = cfg_an_form_labels();
     $forms = $ctx['form'] === '' ? cfg_an_forms() : [ $ctx['form'] ];
-    $rate = fn( $f, $e ) => $e > 0 ? round( $f / $e * 100 ) : null;
+    $rate = fn( $f, $e ) => $e > 0 ? (int) min( 100, round( $f / $e * 100 ) ) : null;
     $rcol = fn( $r ) => $r !== null ? ( $r >= 50 ? '#16a34a' : ( $r >= 25 ? '#f59e0b' : '#dc2626' ) ) : '#9ca3af';
     ?>
     <div class="cfg-an-card">
@@ -450,7 +455,7 @@ function cfg_an_ev_cell( array $map ): string {
     $started = $map['start'] ?? 0; $comp = $map['complete'] ?? 0;
     if ( ! $started && ! $comp ) return '<span style="color:#9ca3af;font-size:12px;">—</span>';
     if ( ! $started ) return '<div style="text-align:right;"><strong style="font-size:14px;color:#9ca3af;">—</strong><div style="font-size:11px;color:#9ca3af;margin-top:1px;">' . (int) $comp . ' filled</div></div>';
-    $pct = round( $comp / $started * 100 );
+    $pct = (int) min( 100, round( $comp / $started * 100 ) );
     $col = $pct >= 50 ? '#16a34a' : ( $pct >= 25 ? '#f59e0b' : '#dc2626' );
     return '<div style="text-align:right;"><strong style="font-size:14px;color:' . $col . ';">' . (int) $pct . '%</strong><div style="font-size:11px;color:#9ca3af;margin-top:1px;">' . (int) $comp . ' / ' . (int) $started . ' entered</div></div>';
 }
@@ -526,7 +531,7 @@ function cfg_an_cr_chart( array $ctx ): void {
     $days = cfg_an_daily( $ctx['chart_from'], $ctx['chart_to'], $ctx['form'] );
     $pts  = [];
     foreach ( $days as $d ) {
-        $pts[] = [ 'date' => $d['date'], 'day' => $d['day'], 'rate' => $d['start'] > 0 ? round( $d['complete'] / $d['start'] * 100 ) : null, 'views' => $d['start'], 'comp' => $d['complete'] ];
+        $pts[] = [ 'date' => $d['date'], 'day' => $d['day'], 'rate' => $d['start'] > 0 ? (int) min( 100, round( $d['complete'] / $d['start'] * 100 ) ) : null, 'views' => $d['start'], 'comp' => $d['complete'] ];
     }
     /* Long ranges: one point per week (over ~2 months) or per month (over ~6 months), so a 3- or 12-month
        view reads as a trend instead of scattered daily dots. Compare mode stays daily (its windows are day-exact). */

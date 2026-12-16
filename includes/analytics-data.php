@@ -58,8 +58,8 @@ function cfg_an_where( string $from, string $to, array $exclude_days = [] ): str
  * included) exactly as the screen always has; a form view counts that form.
  */
 function cfg_an_entry_filter( string $form ): string {
-    global $wpdb;
-    return $form === '' ? '1=1' : $wpdb->prepare( 'form_type=%s', $form );
+    /* Same three lead forms as the conversion maths, so every card agrees (reviews are not leads). */
+    return cfg_an_metric_filter( $form );
 }
 
 /** Conversion maths only ever uses the three tracked forms. */
@@ -146,7 +146,7 @@ function cfg_an_quick( string $form = '' ): array {
     $today = current_time( 'Y-m-d' );
     return [
         'today' => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$en} WHERE " . cfg_an_where( $today, $today ) . " AND {$ef}" ),
-        'week'  => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$en} WHERE created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) AND {$ef}" ),
+        'week'  => (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$en} WHERE created_at >= %s AND {$ef}", date( 'Y-m-d H:i:s', current_time( 'timestamp' ) - 7 * DAY_IN_SECONDS ) ) ),
         'all'   => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$en} WHERE {$ef}" ),
     ];
 }
@@ -344,8 +344,8 @@ function cfg_an_funnel_rows( array $m ): array {
     foreach ( $rows as $i => $row ) {
         $cnt  = (int) $row['cnt'];
         $prev = $i === 0 ? $cnt : (int) $rows[ $i - 1 ]['cnt'];
-        $rows[ $i ]['of_prev'] = $prev > 0 ? round( $cnt / $prev * 100 ) : 0;
-        $rows[ $i ]['of_top']  = $top  > 0 ? round( $cnt / $top  * 100 ) : 0;
+        $rows[ $i ]['of_prev'] = $prev > 0 ? (int) min( 100, round( $cnt / $prev * 100 ) ) : 0;
+        $rows[ $i ]['of_top']  = $top  > 0 ? (int) min( 100, round( $cnt / $top  * 100 ) ) : 0;
         $rows[ $i ]['lost']    = $i === 0 ? 0 : max( 0, $prev - $cnt );
         if ( $i > 0 && $rows[ $i ]['lost'] > $worst_lost ) { $worst_lost = $rows[ $i ]['lost']; $worst = $i; }
     }
@@ -390,16 +390,19 @@ function cfg_an_day_series( string $from, string $to, string $form = '' ): array
 /** Sum a day series between two dates, shaped like cfg_an_metrics() output. */
 function cfg_an_sum_days( array $series, string $from, string $to ): array {
     $m = [ 'views' => 0, 'starts' => 0, 'submitted' => 0, 'steps' => [], 'conv' => 0.0, 'from' => $from, 'to' => $to, 'missed' => 0 ];
+    $cv = 0; $cs = 0; $csub = 0; // the "clean" days used for rates
     foreach ( $series as $day => $row ) {
         if ( $day < $from || $day > $to ) continue;
-        /* leads with no starts = the tracker was down; leave the day out */
-        if ( $row['submitted'] > 0 && $row['starts'] === 0 ) { $m['missed']++; continue; }
+        /* Every lead is always counted. Only the conversion RATE skips days that have
+           leads but no recorded form start (the start wasn't tracked that day). */
         $m['views']     += $row['views'];
         $m['starts']    += $row['starts'];
         $m['submitted'] += $row['submitted'];
+        if ( $row['submitted'] > 0 && $row['starts'] === 0 ) { $m['missed']++; continue; }
+        $cv += $row['views']; $cs += $row['starts']; $csub += $row['submitted'];
     }
-    $m['conv']       = $m['views']  > 0 ? round( $m['submitted'] / $m['views'] * 100, 1 ) : 0.0;
-    $m['conv_start'] = $m['starts'] > 0 ? round( min( $m['submitted'], $m['starts'] ) / $m['starts'] * 100, 1 ) : 0.0;
+    $m['conv']       = $cv > 0 ? round( min( 100, $csub / $cv * 100 ), 1 ) : 0.0;
+    $m['conv_start'] = $cs > 0 ? round( min( $csub, $cs ) / $cs * 100, 1 ) : 0.0;
     return $m;
 }
 
@@ -414,17 +417,8 @@ function cfg_an_gap_days( string $from, string $to, string $form = '' ): array {
         if ( $row['submitted'] > 0 && $row['starts'] === 0 ) $out[] = $day;
     }
     sort( $out );
-    if ( count( $out ) < 2 ) return $out;
-
-    /* Inside an outage, a day with nothing recorded at all is part of it. */
-    $first = strtotime( $out[0] ); $last = strtotime( end( $out ) );
-    for ( $t = $first; $t <= $last; $t += 86400 ) {
-        $d   = date( 'Y-m-d', $t );
-        $row = $series[ $d ] ?? null;
-        if ( in_array( $d, $out, true ) ) continue;
-        if ( ! $row || ( $row['views'] === 0 && $row['starts'] === 0 && $row['submitted'] === 0 ) ) $out[] = $d;
-    }
-    sort( $out );
+    /* Only days that actually had leads without a recorded start. Quiet days in
+       between are just quiet (low-traffic forms), not a tracking outage. */
     return $out;
 }
 
