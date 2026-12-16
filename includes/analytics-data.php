@@ -86,19 +86,19 @@ function cfg_an_collect( string $from, string $to, string $form = '' ): array {
         'has_ev'  => cfg_an_has_events(),
         'total'   => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$en} WHERE {$w} AND {$ef}" ),
         'errors'  => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$en} WHERE ghl_status='error' AND {$w} AND {$ef}" ),
-        'src'     => [ 'Google Ads' => 0, 'UTM Campaign' => 0, 'Direct / Organic' => 0 ],
+        'src'     => [ 'Google Ads' => 0, 'UTM Campaign' => 0, 'Other / not tagged' => 0 ],
         'cr'      => [],
         'calls'   => [],
         'call_sess' => [],
     ];
     $out['success'] = $out['total'] - $out['errors'];
-    $out['success_pct'] = $out['total'] > 0 ? (int) round( $out['success'] / $out['total'] * 100 ) : 100;
+    $out['success_pct'] = $out['total'] > 0 ? (int) round( $out['success'] / $out['total'] * 100 ) : null; // null = no leads in range
 
     foreach ( (array) $wpdb->get_col( "SELECT meta FROM {$en} WHERE {$w} AND {$ef}" ) as $m ) {
         $d = json_decode( (string) $m, true ) ?: [];
         if ( ! empty( $d['gclid'] ) )            $out['src']['Google Ads']++;
         elseif ( ! empty( $d['utm_campaign'] ) ) $out['src']['UTM Campaign']++;
-        else                                     $out['src']['Direct / Organic']++;
+        else                                     $out['src']['Other / not tagged']++;
     }
 
     /* Event counts per form: unique sessions. 'complete' is replaced by the
@@ -111,7 +111,7 @@ function cfg_an_collect( string $from, string $to, string $form = '' ): array {
             $out['cr'][ $r['form_type'] ][ $r['event_type'] ] = (int) $r['cnt'];
         }
         foreach ( (array) $wpdb->get_results(
-            "SELECT event_type, COUNT(DISTINCT session_id) AS cnt FROM {$evt} WHERE {$w} GROUP BY event_type", ARRAY_A ) as $r ) {
+            "SELECT event_type, COUNT(DISTINCT form_type, session_id) AS cnt FROM {$evt} WHERE {$w} AND form_type IN ('contact','aligner','implant') GROUP BY event_type", ARRAY_A ) as $r ) {
             $out['cr']['_all'][ $r['event_type'] ] = (int) $r['cnt'];
         }
         /* Calls: every tap, plus unique sessions. */
@@ -146,7 +146,7 @@ function cfg_an_quick( string $form = '' ): array {
     $today = current_time( 'Y-m-d' );
     return [
         'today' => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$en} WHERE " . cfg_an_where( $today, $today ) . " AND {$ef}" ),
-        'week'  => (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$en} WHERE created_at >= %s AND {$ef}", date( 'Y-m-d H:i:s', current_time( 'timestamp' ) - 7 * DAY_IN_SECONDS ) ) ),
+        'week'  => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$en} WHERE " . cfg_an_where( date( 'Y-m-d', strtotime( $today . ' -6 days' ) ), $today ) . " AND {$ef}" ),
         'all'   => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$en} WHERE {$ef}" ),
     ];
 }
@@ -177,10 +177,10 @@ function cfg_an_daily( string $from, string $to, string $form = '' ): array {
     $evmap = [];
     if ( cfg_an_has_events() ) {
         $evt = $wpdb->prefix . 'cfg_events';
-        $ff  = $form === '' ? '1=1' : $wpdb->prepare( 'form_type=%s', $form );
+        $ff  = cfg_an_metric_filter( $form );
         foreach ( (array) $wpdb->get_results(
-            "SELECT DATE(created_at) AS day, event_type, COUNT(DISTINCT session_id) AS cnt FROM {$evt}
-             WHERE {$w} AND {$ff} AND event_type IN ('start','complete') GROUP BY DATE(created_at), event_type", ARRAY_A ) as $r ) {
+            "SELECT DATE(created_at) AS day, event_type, COUNT(DISTINCT form_type, session_id) AS cnt FROM {$evt}
+             WHERE {$w} AND {$ff} AND event_type='start' GROUP BY DATE(created_at), event_type", ARRAY_A ) as $r ) {
             $evmap[ $r['day'] ][ $r['event_type'] ] = (int) $r['cnt'];
         }
     }
@@ -196,7 +196,7 @@ function cfg_an_daily( string $from, string $to, string $form = '' ): array {
             'cnt'      => array_sum( $forms ),
             'forms'    => $forms,
             'start'    => $evmap[ $d ]['start'] ?? 0,
-            'complete' => $evmap[ $d ]['complete'] ?? 0,
+            'complete' => array_sum( $forms ), // leads = entries, exactly what the Daily Submissions bars show
         ];
     }
     return $out;
@@ -260,7 +260,7 @@ function cfg_an_step_funnels( string $ft, string $from, string $to ): array {
     foreach ( (array) $wpdb->get_results(
         "SELECT step_key, COUNT(*) AS drop_offs FROM (
             SELECT SUBSTRING_INDEX(GROUP_CONCAT(step_key ORDER BY created_at DESC SEPARATOR '|'),'|',1) AS step_key
-            FROM {$evt} WHERE {$fw} AND event_type='step' AND {$w}
+            FROM {$evt} WHERE {$fw} AND {$stepw} AND {$w}
             AND session_id NOT IN (SELECT DISTINCT session_id FROM {$evt} WHERE {$fw} AND event_type='complete' AND {$w})
             GROUP BY session_id) last_steps GROUP BY step_key", ARRAY_A ) as $r ) {
         $by[ $r['step_key'] ] = (int) $r['drop_offs'];

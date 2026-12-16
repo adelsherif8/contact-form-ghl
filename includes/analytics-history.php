@@ -539,7 +539,7 @@ function cfg_ch_render_section( array $range, string $form, string $base_url, st
         <?php else: ?>
         <div class="cfg-ch-list">
             <?php foreach ( $changes as $c ):
-                $impact  = cfg_ch_impact( $c, $form );
+                $impact  = cfg_ch_impact( $c, ( $form === '' && in_array( (string) $c['form'], cfg_an_forms(), true ) ) ? (string) $c['form'] : $form );
                 $cmp_url = add_query_arg( [ 'cfg_an_cmp' => $c['id'], 'cfg_an_win' => CFG_CH_DEFAULT_WIN ], $base_url );
                 $is_cmp  = $cmp_id === $c['id'];
                 $where   = $c['form'] !== '' ? cfg_ch_form_label( $c['form'] ) : ( $c['pages'] ? implode( ', ', $c['pages'] ) : 'Whole site' );

@@ -300,7 +300,7 @@ function cfg_an_delta_txt( $b, $a, bool $pts = false ): string {
 
 /* ── Traffic Source ── */
 function cfg_an_source_card( array $ctx ): void {
-    $colors = [ 'Google Ads' => '#4285f4', 'UTM Campaign' => '#f59e0b', 'Direct / Organic' => '#10b981' ];
+    $colors = [ 'Google Ads' => '#4285f4', 'UTM Campaign' => '#f59e0b', 'Other / not tagged' => '#10b981' ];
     echo '<div class="cfg-an-card"><h3>Traffic Source</h3>';
     if ( $ctx['cmp'] ) {
         $B = $ctx['B']['src']; $A = $ctx['A']['src'];
@@ -314,6 +314,7 @@ function cfg_an_source_card( array $ctx ): void {
         return;
     }
     $src = $ctx['D']['src']; $tot = max( 1, array_sum( $src ) );
+    if ( ! array_sum( $src ) ) { echo '<p style="font-size:13px;color:#9ca3af;margin:0;">No leads in this range.</p></div>'; return; }
     foreach ( $src as $label => $count ):
         $pct = round( $count / $tot * 100 ); ?>
         <div class="cfg-src-row">
@@ -343,9 +344,9 @@ function cfg_an_leads_card( array $ctx ): void {
         <div style="margin-bottom:16px;">
             <div style="font-size:12px;font-weight:600;color:<?= esc_attr( $fc[ $fk ] ) ?>;margin-bottom:6px;"><?= esc_html( $fl[ $fk ] ) ?></div>
             <div class="cfg-an-ba2">
-                <div><span class="k">Before</span><b style="color:<?= esc_attr( $rcol( $br ) ) ?>"><?= $br !== null ? (int) $br . '%' : '—' ?></b><small><?= (int) $bf ?> fills / <?= (int) $be ?> entered · <?= (int) ( $b['view'] ?? 0 ) ?> visitors</small></div>
-                <div><span class="k">After</span><b style="color:<?= esc_attr( $rcol( $ar ) ) ?>"><?= $ar !== null ? (int) $ar . '%' : '—' ?></b><small><?= (int) $af ?> fills / <?= (int) $ae ?> entered · <?= (int) ( $a['view'] ?? 0 ) ?> visitors</small></div>
-                <div><span class="k">Change</span><?= ( $br !== null && $ar !== null ) ? cfg_an_delta_txt( $br, $ar, true ) : '<span class="cfg-an-d tone-flat">—</span>' ?><small>fills <?= cfg_an_delta_txt( $bf, $af ) ?></small></div>
+                <div><span class="k">Before</span><b style="color:<?= esc_attr( $rcol( $br ) ) ?>"><?= $br !== null ? (int) $br . '%' : '—' ?></b><small><?= (int) $bf ?> leads / <?= (int) $be ?> started · <?= (int) ( $b['view'] ?? 0 ) ?> visitors</small></div>
+                <div><span class="k">After</span><b style="color:<?= esc_attr( $rcol( $ar ) ) ?>"><?= $ar !== null ? (int) $ar . '%' : '—' ?></b><small><?= (int) $af ?> leads / <?= (int) $ae ?> started · <?= (int) ( $a['view'] ?? 0 ) ?> visitors</small></div>
+                <div><span class="k">Change</span><?= ( $br !== null && $ar !== null ) ? cfg_an_delta_txt( $br, $ar, true ) : '<span class="cfg-an-d tone-flat">—</span>' ?><small>leads <?= cfg_an_delta_txt( $bf, $af ) ?></small></div>
             </div>
         </div>
         <?php endforeach;
@@ -360,8 +361,8 @@ function cfg_an_leads_card( array $ctx ): void {
             <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px;">
                 <span style="font-size:12px;font-weight:600;color:<?= esc_attr( $fc[ $fkey ] ) ?>;"><?= esc_html( $fl[ $fkey ] ) ?></span>
                 <span style="font-size:12px;color:#374151;">
-                    <strong style="color:<?= esc_attr( $rcol( $r ) ) ?>;"><?= (int) $filled ?></strong> fills /
-                    <strong><?= (int) $entered ?></strong> entered
+                    <strong style="color:<?= esc_attr( $rcol( $r ) ) ?>;"><?= (int) $filled ?></strong> leads /
+                    <strong><?= (int) $entered ?></strong> started
                     <?php if ( $r !== null ): ?>&nbsp;<strong style="font-size:13px;color:<?= esc_attr( $rcol( $r ) ) ?>;"><?= (int) $r ?>%</strong><?php endif; ?>
                 </span>
             </div>
@@ -374,7 +375,7 @@ function cfg_an_leads_card( array $ctx ): void {
         </div>
         <?php endforeach;
     endif; ?>
-        <p style="font-size:10px;color:#d1d5db;margin:4px 0 0;">Unique visitors = every unique person who opened the page (1 per person) · Entries = started interacting · Bar = fills ÷ entries</p>
+        <p style="font-size:10px;color:#d1d5db;margin:4px 0 0;">Visitors = people who opened a page with the form (1 per person) · Started = began filling the form · Bar = leads ÷ started</p>
     </div>
     <?php
 }
@@ -396,6 +397,7 @@ function cfg_an_ghl_card( array $ctx ): void {
         echo '<div class="cfg-an-ba2" style="grid-template-columns:1fr 1fr;">';
         foreach ( [ 'B' => 'Before', 'A' => 'After' ] as $k => $lbl ) {
             $d = $ctx[ $k ];
+            if ( $d['success_pct'] === null ) { echo '<div><span class="k">' . esc_html( $lbl ) . '</span><small>No leads</small></div>'; continue; }
             echo '<div style="display:flex;align-items:center;gap:14px;"><span>' . cfg_an_ghl_dial( (int) $d['success_pct'], 64 ) . '</span><span><span class="k">' . esc_html( $lbl ) . '</span>'
                . '<small><strong>' . (int) $d['success'] . '</strong> sent · <strong>' . (int) $d['errors'] . '</strong> failed</small></span></div>';
         }
@@ -403,6 +405,7 @@ function cfg_an_ghl_card( array $ctx ): void {
         return;
     }
     $D = $ctx['D'];
+    if ( $D['success_pct'] === null ) { echo '<p style="font-size:13px;color:#9ca3af;margin:0;">No leads in this range, so nothing was sent to GHL.</p></div>'; return; }
     ?>
     <div style="display:flex;align-items:center;gap:24px;margin-bottom:18px;">
         <?= cfg_an_ghl_dial( (int) $D['success_pct'] ) ?>
@@ -418,9 +421,9 @@ function cfg_an_ghl_card( array $ctx ): void {
         </div>
     </div>
     <?php if ( $D['errors'] > 0 ): ?>
-    <a href="<?= esc_url( admin_url( 'admin.php?page=' . CFG_SLUG . '&cfg_tab=entries&filter_status=error' . $fparam ) ) ?>" style="font-size:12px;color:#b91c1c;display:inline-flex;align-items:center;gap:4px;">View failed entries →</a>
+    <a href="<?= esc_url( admin_url( 'admin.php?page=' . CFG_SLUG . '&cfg_tab=entries&filter_status=error' . $fparam ) ) ?>" style="font-size:12px;color:#b91c1c;display:inline-flex;align-items:center;gap:4px;">View all failed leads (any date) →</a>
     <?php else: ?>
-    <p style="font-size:12px;color:#16a34a;margin:0;background:#f0fdf4;border-radius:6px;padding:8px 12px;">All submissions reached GHL successfully.</p>
+    <p style="font-size:12px;color:#16a34a;margin:0;background:#f0fdf4;border-radius:6px;padding:8px 12px;">Every lead in this range reached GHL.</p>
     <?php endif;
     echo '</div>';
 }
@@ -440,12 +443,12 @@ function cfg_an_quick_card( array $ctx ): void {
         $tile( $a, 'After window', true );
         $d = cfg_ch_delta( (float) $b, (float) $a );
         $tile( $d === null ? '—' : esc_html( sprintf( '%+.0f%%', $d ) ), 'Change in leads' );
-        $tile( (int) $q['all'], 'All Time' );
+        $tile( (int) $q['all'], 'All-time leads' );
     } else {
         $tile( (int) $q['today'], 'Today' );
-        $tile( (int) $q['week'], 'This Week' );
+        $tile( (int) $q['week'], 'Last 7 days' );
         $tile( (int) $ctx['D']['total'], $ctx['label'], true );
-        $tile( (int) $q['all'], 'All Time' );
+        $tile( (int) $q['all'], 'All-time leads' );
     }
     echo '</div></div>';
 }
@@ -454,15 +457,15 @@ function cfg_an_quick_card( array $ctx ): void {
 function cfg_an_ev_cell( array $map ): string {
     $started = $map['start'] ?? 0; $comp = $map['complete'] ?? 0;
     if ( ! $started && ! $comp ) return '<span style="color:#9ca3af;font-size:12px;">—</span>';
-    if ( ! $started ) return '<div style="text-align:right;"><strong style="font-size:14px;color:#9ca3af;">—</strong><div style="font-size:11px;color:#9ca3af;margin-top:1px;">' . (int) $comp . ' filled</div></div>';
+    if ( ! $started ) return '<div style="text-align:right;"><strong style="font-size:14px;color:#9ca3af;">—</strong><div style="font-size:11px;color:#9ca3af;margin-top:1px;">' . (int) $comp . ' leads (starts not recorded)</div></div>';
     $pct = (int) min( 100, round( $comp / $started * 100 ) );
     $col = $pct >= 50 ? '#16a34a' : ( $pct >= 25 ? '#f59e0b' : '#dc2626' );
-    return '<div style="text-align:right;"><strong style="font-size:14px;color:' . $col . ';">' . (int) $pct . '%</strong><div style="font-size:11px;color:#9ca3af;margin-top:1px;">' . (int) $comp . ' / ' . (int) $started . ' entered</div></div>';
+    return '<div style="text-align:right;"><strong style="font-size:14px;color:' . $col . ';">' . (int) $pct . '%</strong><div style="font-size:11px;color:#9ca3af;margin-top:1px;">' . (int) $comp . ' leads / ' . (int) $started . ' started</div></div>';
 }
 
 function cfg_an_call_cell( $range_cnt, $today_cnt, $range_sessions = 0, string $today_word = 'today' ): string {
     if ( ! $range_cnt && ! $today_cnt ) return '<div style="text-align:right;"><span style="color:#9ca3af;font-size:12px;">—</span></div>';
-    return '<div style="text-align:right;"><strong style="font-size:14px;color:#1d2327;">' . (int) $range_cnt . '</strong><div style="font-size:11px;color:#9ca3af;margin-top:1px;">' . (int) $range_sessions . ' unique · ' . (int) $today_cnt . ' ' . esc_html( $today_word ) . '</div></div>';
+    return '<div style="text-align:right;"><strong style="font-size:14px;color:#1d2327;">' . (int) $range_cnt . '</strong><div style="font-size:11px;color:#9ca3af;margin-top:1px;">' . (int) $range_sessions . ' people · ' . (int) $today_cnt . ' ' . esc_html( $today_word ) . '</div></div>';
 }
 
 function cfg_an_cr_table( array $ctx ): void {
@@ -481,8 +484,8 @@ function cfg_an_cr_table( array $ctx ): void {
     $th = 'text-align:right;padding:0 16px 10px 0;color:#9ca3af;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;border-bottom:1px solid #f3f4f6;';
     ?>
     <div class="cfg-an-card" style="margin-bottom:20px;">
-        <h3>Conversion Rate <span style="font-size:10px;font-weight:500;color:#c4b5fd;text-transform:none;letter-spacing:0;margin-left:4px;">fills ÷ entries · unique sessions</span></h3>
-        <table style="width:100%;border-collapse:collapse;font-size:13px;">
+        <h3>Conversion Rate <span style="font-size:10px;font-weight:500;color:#c4b5fd;text-transform:none;letter-spacing:0;margin-left:4px;">leads ÷ people who started the form</span></h3>
+        <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;"><table style="width:100%;min-width:520px;border-collapse:collapse;font-size:13px;">
             <thead>
                 <tr>
                     <th style="text-align:left;padding:0 0 10px;color:#9ca3af;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;width:34%;border-bottom:1px solid #f3f4f6;">Form</th>
@@ -519,7 +522,7 @@ function cfg_an_cr_table( array $ctx ): void {
             </tr>
             <?php endforeach; ?>
             </tbody>
-        </table>
+        </table></div>
         <p style="font-size:10px;color:#d1d5db;margin:12px 0 0;">Entered = sessions that started interacting · Unique visitors shown in Form Leads card · Call taps = every tap on a phone (tel:) link <?= $cmp ? 'in the after window (unique = distinct sessions; "before" = taps in the before window)' : 'in the selected range (unique = distinct sessions)' ?>, attributed to the landing page it happened on</p>
     </div>
     <?php
@@ -548,7 +551,7 @@ function cfg_an_cr_chart( array $ctx ): void {
             $groups[ $k ]['comp']  += (int) $d['comp'];
         }
         $pts = [];
-        foreach ( $groups as $g ) { $g['rate'] = $g['views'] > 0 ? round( $g['comp'] / $g['views'] * 100 ) : null; $pts[] = $g; }
+        foreach ( $groups as $g ) { $g['rate'] = $g['views'] > 0 ? (int) min( 100, round( $g['comp'] / $g['views'] * 100 ) ) : null; $pts[] = $g; }
     }
     $has   = count( array_filter( array_column( $pts, 'rate' ), fn( $r ) => $r !== null ) ) > 0;
     $n     = count( $pts );
@@ -557,9 +560,9 @@ function cfg_an_cr_chart( array $ctx ): void {
     $xpos  = fn( $i ) => round( $i / $maxi * 600, 1 );
     ?>
     <div class="cfg-an-card" style="margin-bottom:20px;">
-        <h3>Conversion Rate — <?= esc_html( $cmp ? 'before vs after' : $ctx['label'] ) ?> <span style="font-size:11px;font-weight:400;color:#9ca3af;text-transform:none;letter-spacing:0;">fills ÷ entries, <?= esc_html( $who ) ?><?= 'daily' !== $grain ? ' · ' . esc_html( $grain ) . ' points' : '' ?></span></h3>
+        <h3>Conversion Rate — <?= esc_html( $cmp ? 'before vs after' : $ctx['label'] ) ?> <span style="font-size:11px;font-weight:400;color:#9ca3af;text-transform:none;letter-spacing:0;">leads ÷ people who started, <?= esc_html( $who ) ?><?= 'daily' !== $grain ? ' · ' . esc_html( $grain ) . ' points' : '' ?></span></h3>
         <?php if ( ! $has ): ?>
-        <p style="font-size:13px;color:#9ca3af;margin:0;">No conversion data yet — visit your forms to start tracking.</p>
+        <p style="font-size:13px;color:#9ca3af;margin:0;">No form starts were recorded in this range, so no rate can be drawn. Leads are still counted in Daily Submissions.</p>
         <?php else: ?>
         <div style="position:relative;height:140px;margin-bottom:8px;">
             <svg viewBox="0 0 600 120" style="width:100%;height:100%;overflow:visible;" preserveAspectRatio="none">
@@ -593,7 +596,7 @@ function cfg_an_cr_chart( array $ctx ): void {
                 <?php foreach ( $pts as $i => $d ):
                     if ( $d['rate'] === null ) continue; ?>
                 <circle cx="<?= $xpos( $i ) ?>" cy="<?= round( 110 - min( 100, $d['rate'] ) * 1.1, 1 ) ?>" r="3.5" fill="#2271b1" stroke="#fff" stroke-width="1.5">
-                    <title><?= esc_html( $d['day'] . ': ' . $d['rate'] . '% (' . $d['comp'] . ' filled / ' . $d['views'] . ' entered)' ) ?></title>
+                    <title><?= esc_html( $d['day'] . ': ' . min( 100, $d['rate'] ) . '% (' . $d['comp'] . ' leads / ' . $d['views'] . ' started)' ) ?></title>
                 </circle>
                 <?php endforeach; ?>
             </svg>
@@ -704,7 +707,7 @@ function cfg_an_step_cards( array $ctx ): void {
         echo '<div class="cfg-an-grid cfg-an-pair">';
         foreach ( $sides as [ $F, $lbl ] ) cfg_an_card_funnel( 'Funnel — Direct Visitors · ' . $lbl, ( $F['has_landing'] ? 'Visitors who reached the ' . $short . ' without going through a configured landing page.' : 'Every visitor who reached ' . $name . '.' ), $F['direct'], $color, $labels );
         echo '</div><div class="cfg-an-grid cfg-an-pair">';
-        foreach ( $sides as [ $F, $lbl ] ) cfg_an_card_dropoff( 'Drop-off Points · ' . $lbl, 'The last step each visitor reached before abandoning ' . $name . '.', $F['exits'], $labels );
+        foreach ( $sides as [ $F, $lbl ] ) cfg_an_card_dropoff( 'Drop-off Points · ' . $lbl, 'Of people who answered at least one question, the last step they reached before leaving ' . $name . '.', $F['exits'], $labels );
         echo '</div>';
         return;
     }
@@ -721,7 +724,7 @@ function cfg_an_step_cards( array $ctx ): void {
     cfg_an_card_funnel( 'Funnel — Direct Visitors',
         ( $F['has_landing'] ? 'Visitors who reached the ' . $short . ' without going through a configured landing page. ' : 'Every visitor who reached ' . $name . '. ' ) . $L . '.',
         $F['direct'], $color, $labels );
-    cfg_an_card_dropoff( 'Drop-off Points', 'The last step each visitor reached before abandoning ' . $name . '. ' . $L . '.', $F['exits'], $labels );
+    cfg_an_card_dropoff( 'Drop-off Points', 'Of people who answered at least one question, the last step they reached before leaving ' . $name . '. ' . $L . '.', $F['exits'], $labels );
 }
 
 /* ── Contact form card ── */

@@ -1395,11 +1395,13 @@ add_action( 'wp_dashboard_setup', function () {
 function cfg_render_dashboard_widget() {
     global $wpdb;
     $table  = $wpdb->prefix . 'cfg_entries';
-    $today  = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE DATE(created_at) = CURDATE()" );
-    $week   = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)" );
-    $month  = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)" );
+    /* Site time, the same clock the entries are saved with (not the database server's). */
+    $now_ts = current_time( 'timestamp' );
+    $today  = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE created_at >= %s", date( 'Y-m-d 00:00:00', $now_ts ) ) );
+    $week   = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE created_at >= %s", date( 'Y-m-d H:i:s', $now_ts - 7 * DAY_IN_SECONDS ) ) );
+    $month  = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE created_at >= %s", date( 'Y-m-d H:i:s', $now_ts - 30 * DAY_IN_SECONDS ) ) );
     $last   = $wpdb->get_var( "SELECT created_at FROM {$table} ORDER BY created_at DESC LIMIT 1" );
-    $errors = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE ghl_status = 'error' AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)" );
+    $errors = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE ghl_status = 'error' AND created_at >= %s", date( 'Y-m-d H:i:s', $now_ts - 7 * DAY_IN_SECONDS ) ) );
     $entries_url = admin_url( 'admin.php?page=' . CFG_SLUG . '&cfg_tab=entries' );
     ?>
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:14px;">
@@ -5504,7 +5506,7 @@ function cfg_settings_page() {
     <?php wp_nonce_field( 'cfg_bulk_delete' ); ?>
     <input type="hidden" name="cfg_tab" value="entries"/>
 
-    <table id="cfg-entries-table">
+    <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;"><table id="cfg-entries-table">
     <thead>
         <tr>
             <th><input type="checkbox" id="cfg-check-all" onclick="document.querySelectorAll('.cfg-entry-chk').forEach(c=>c.checked=this.checked)"/></th>
@@ -5519,7 +5521,7 @@ function cfg_settings_page() {
     </thead>
     <tbody>
     <?php if ( empty( $rows ) ): ?>
-        <tr><td colspan="8" style="text-align:center;padding:32px;color:#646970;">No entries yet.</td></tr>
+        <tr><td colspan="8" style="text-align:center;padding:32px;color:#646970;">No entries match these filters (or none yet).</td></tr>
     <?php else: foreach ( $rows as $row ):
         $meta    = json_decode( $row['meta'] ?? '{}', true ) ?: [];
         $form_labels = [ 'contact' => 'Contact Form', 'aligner' => 'Aligner Quiz', 'implant' => 'Implant Estimator', 'review' => 'Review Form' ];
@@ -5645,7 +5647,7 @@ function cfg_settings_page() {
         </td></tr>
     <?php endforeach; endif; ?>
     </tbody>
-    </table>
+    </table></div>
 
     <div class="cfg-bulk-bar">
         <button type="submit" name="cfg_bulk_delete" class="button" style="color:#b91c1c;" onclick="return document.querySelectorAll('.cfg-entry-chk:checked').length > 0 || (alert('No entries selected.'), false)">Delete Selected</button>
@@ -5721,9 +5723,9 @@ function cfg_settings_page() {
         <span>Date range</span>
         <button type="button" data-preset="today"<?= $an_btn( 'today' ) ?>>Today</button>
         <button type="button" data-preset="yesterday"<?= $an_btn( 'yesterday' ) ?>>Yesterday</button>
-        <button type="button" data-preset="1w"<?= $an_btn( '1w' ) ?>>Last 1 week</button>
+        <button type="button" data-preset="1w"<?= $an_btn( '1w' ) ?>>Last 7 days</button>
         <button type="button" data-preset="2w"<?= $an_btn( '2w' ) ?>>Last 2 weeks</button>
-        <button type="button" data-preset="1m"<?= $an_btn( '1m' ) ?>>Last 1 month</button>
+        <button type="button" data-preset="1m"<?= $an_btn( '1m' ) ?>>Last 30 days</button>
         <button type="button" data-preset="3m"<?= $an_btn( '3m' ) ?>>Last 3 months</button>
         <button type="button" data-preset="1y"<?= $an_btn( '1y' ) ?>>Last 1 year</button>
         <button type="button" data-preset="custom" id="cfg-an-custom-btn"<?= $an_btn( 'custom' ) ?>>Custom</button>
