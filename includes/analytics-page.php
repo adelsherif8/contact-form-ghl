@@ -90,6 +90,9 @@ function cfg_an_render( array $range, array $opts = [] ): string {
         } catch ( \Throwable $e ) { $cmp = null; }
     }
     if ( ! $cmp ) $cmp_id = '';
+    /* A change with no full day after it yet: show the explanation panel, keep every chart on the normal range. */
+    $cmp_panel = $cmp;
+    if ( $cmp && (int) $cmp['windows']['actual'] === 0 ) $cmp = null;
 
     $ctx = [
         'range' => $range, 'form' => $form, 'cmp' => $cmp, 'cmp_id' => $cmp_id, 'base_url' => $base_url,
@@ -115,7 +118,7 @@ function cfg_an_render( array $range, array $opts = [] ): string {
     cfg_an_styles();
     cfg_an_section( 'form tabs', fn() => cfg_an_tabs( $range, $form ) );
 
-    if ( $cmp ) cfg_an_section( 'before / after', fn() => cfg_ch_render_compare( $cmp, $base_url ) );
+    if ( $cmp_panel ) cfg_an_section( 'before / after', fn() => cfg_ch_render_compare( $cmp_panel, $base_url, $range ) );
 
     echo '<div class="cfg-an-grid">';
     cfg_an_section( 'Daily Submissions', fn() => cfg_an_daily_card( $ctx ) );

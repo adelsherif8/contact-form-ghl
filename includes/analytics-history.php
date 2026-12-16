@@ -333,7 +333,7 @@ function cfg_ch_stat( string $label, $before, $after, bool $is_pct = false, bool
 }
 
 /** The compare panel: verdict, headline numbers and the funnel, before vs after. */
-function cfg_ch_render_compare( array $cmp, string $base_url ): void {
+function cfg_ch_render_compare( array $cmp, string $base_url, array $range = [] ): void {
     $c = $cmp['change']; $w = $cmp['windows']; $b = $cmp['before']; $a = $cmp['after']; $v = $cmp['verdict'];
     [ $rows_b ] = cfg_an_funnel_rows( $b );
     [ $rows_a ] = cfg_an_funnel_rows( $a );
@@ -373,6 +373,30 @@ function cfg_ch_render_compare( array $cmp, string $base_url ): void {
         <?php if ( ! empty( $v[4] ) ): ?>
             <p class="cfg-ch-plain"><?= esc_html( $v[4] ) ?></p>
         <?php endif; ?>
+        <?php
+        /* Say plainly what is being compared, so a short window is never read as "submissions went missing". */
+        $fmt = fn( $d ) => date( 'j M', strtotime( $d ) );
+        $in_range = null;
+        if ( ! empty( $range['from'] ) && ! empty( $range['to'] ) && function_exists( 'cfg_an_metrics' ) ) {
+            $rm = cfg_an_metrics( $range['from'], $range['to'], $cmp['form'] );
+            $in_range = (int) $rm['submitted'];
+        }
+        ?>
+        <div class="cfg-ch-explain" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 14px;margin:10px 0;font-size:13px;color:#334155;line-height:1.5;">
+            <?php if ( (int) $w['actual'] === 0 ): ?>
+                <strong>Nothing to compare yet.</strong> This change was made on <?= esc_html( $fmt( $w['change_day'] ) ) ?>, so there are no full days after it.
+                The comparison becomes useful from <?= esc_html( date( 'j M', strtotime( $w['change_day'] . ' +4 days' ) ) ) ?>; pick an older change to see a result now.
+            <?php else: ?>
+                Comparing only <strong><?= esc_html( $fmt( $w['before'][0] ) ) ?>–<?= esc_html( $fmt( $w['before'][1] ) ) ?></strong> (before)
+                with <strong><?= esc_html( $fmt( $w['after'][0] ) ) ?>–<?= esc_html( $fmt( $w['after'][1] ) ) ?></strong> (after), <?= (int) $w['actual'] ?> days each, not your whole date range.
+                Leads in these windows: <strong><?= (int) $b['submitted'] ?></strong> before and <strong><?= (int) $a['submitted'] ?></strong> after<?php if ( null !== $in_range ): ?>,
+                out of <strong><?= (int) $in_range ?></strong> in <?= esc_html( $range['label'] ?? 'the selected range' ) ?><?php endif; ?>.
+                <?php if ( (int) $b['submitted'] + (int) $a['submitted'] < 5 ): ?> Too few leads to judge: try a longer window (30d or 90d) above.<?php endif; ?>
+            <?php endif; ?>
+        </div>
+        <?php if ( (int) $w['actual'] === 0 ): ?>
+        </div>
+        <?php return; endif; ?>
 
         <?php
         $mb = $b['missed_days'] ?? []; $ma = $a['missed_days'] ?? [];
