@@ -1340,6 +1340,32 @@ function cfg_ajax_move_ghl_fields() {
 // ═══════════════════════════════════════════════════════════════
 //  ENTRY LOGGER
 // ═══════════════════════════════════════════════════════════════
+/**
+ * A lead proves the visitor saw, started and sent the form. The browser records those
+ * steps itself, but that call can be lost (slow phone, visitor leaving, blocked request),
+ * which left leads with no recorded start and made conversion rates impossible to read.
+ * So when a lead is saved, record any of those steps still missing for that visitor.
+ * Counts are per visitor session, so a step recorded twice is never counted twice.
+ */
+function cfg_ensure_lead_events( string $form_type ): void {
+    global $wpdb;
+    if ( ! in_array( $form_type, [ 'contact', 'aligner', 'implant' ], true ) ) return;
+    $sid = substr( sanitize_text_field( wp_unslash( $_POST['cfg_sid'] ?? '' ) ), 0, 64 );
+    if ( $sid === '' ) return;
+    $evt = $wpdb->prefix . 'cfg_events';
+    if ( $wpdb->get_var( "SHOW TABLES LIKE '{$evt}'" ) !== $evt ) return;
+    $url = substr( esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ?? '' ) ), 0, 500 );
+    $pid = $url !== '' ? (int) url_to_postid( $url ) : 0;
+    $have = (array) $wpdb->get_col( $wpdb->prepare(
+        "SELECT DISTINCT event_type FROM {$evt} WHERE form_type=%s AND session_id=%s AND event_type IN ('view','start','complete')", $form_type, $sid ) );
+    $now = current_time( 'mysql' );
+    foreach ( [ 'view' => '', 'start' => ( $form_type === 'aligner' ? 'step_0' : '' ), 'complete' => '' ] as $ev => $step ) {
+        if ( in_array( $ev, $have, true ) ) continue;
+        $wpdb->insert( $evt, [ 'form_type' => $form_type, 'event_type' => $ev, 'step_key' => $step, 'session_id' => $sid,
+                               'page_id' => $pid, 'page_url' => $url, 'created_at' => $now ] );
+    }
+}
+
 function cfg_log_entry( $form_type, $first, $last, $email, $phone, $meta = [], $ghl_status = 'ok' ) {
     global $wpdb;
     if ( get_option( 'cfg_entries_db_version' ) !== CFG_ENTRIES_DB_VER ) {
@@ -1360,6 +1386,7 @@ function cfg_log_entry( $form_type, $first, $last, $email, $phone, $meta = [], $
         [ '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' ]
     );
     $entry_id = $wpdb->insert_id;
+    cfg_ensure_lead_events( (string) $form_type );
 
     // ── GHL error alert ──
     if ( $ghl_status === 'error' ) {
@@ -6355,6 +6382,7 @@ function cfg_shortcode( $atts = [], $embed = false ) {
                 gclid_custom:       _getParam('gclid_custom'),
                 cfg_landing:        <?= cfg_landing_url_js( 'contact' ) ?>,
                 src:                (function(){try{return sessionStorage.getItem('lead_src')||'';}catch(e){return '';}})(),
+                cfg_sid:            (function(){try{return sessionStorage.getItem('cfg_sid_contact')||'';}catch(e){return '';}})(),
                 cb_sid:             (function(){try{return window.cfgCbSid ? window.cfgCbSid() : '';}catch(e){return '';}})()
             };
             form.querySelectorAll('input[name^="cfg_q["]').forEach(function(el){ if (el.value) payload[el.name] = el.value; });
@@ -8267,6 +8295,7 @@ html,body{overflow-x:hidden!important;max-width:100%!important;}
             ['utmcampaign_custom','utmmedium_custom','utmcontent_custom','utmkeyword_custom','utmterm_custom','gclid_custom'].forEach(function(k){ _fd.append(k,_gp(k)); });
             _fd.append('cfg_landing', <?= cfg_landing_url_js( 'aligner' ) ?>);
             _fd.append('src', (function(){try{return sessionStorage.getItem('lead_src')||'';}catch(e){return '';}})());
+            _fd.append('cfg_sid', (function(){try{return sessionStorage.getItem('cfg_sid_aligner')||'';}catch(e){return '';}})());
             try { _fd.append('cb_sid', window.cfgCbSid ? window.cfgCbSid() : ''); } catch(e) {}
             <?= cfg_fresh_nonce_js() ?>
             window.cfgFreshNonce(ajaxUrl, 'cfg_aligner_submit', _fd.get('alg_nonce')).then(function(n){ _fd.set('alg_nonce', n); return fetch(ajaxUrl,{method:'POST',body:_fd}); })
@@ -9768,6 +9797,7 @@ $_sections_col = $result_sections_html
     fd.append('action',    'cfg_implant_submit');
     fd.append('cfg_landing', <?= cfg_landing_url_js( 'implant' ) ?>);
     fd.append('src', (function(){try{return sessionStorage.getItem('lead_src')||'';}catch(e){return '';}})());
+    fd.append('cfg_sid', (function(){try{return sessionStorage.getItem('cfg_sid_implant')||'';}catch(e){return '';}})());
     fd.append('imp_nonce', config.nonce);
     try { fd.append('cb_sid', window.cfgCbSid ? window.cfgCbSid() : ''); } catch(e) {}
     fd.append('firstName', fn);
