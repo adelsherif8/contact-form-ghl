@@ -525,6 +525,23 @@ function cfg_an_cr_chart( array $ctx ): void {
     foreach ( $days as $d ) {
         $pts[] = [ 'date' => $d['date'], 'day' => $d['day'], 'rate' => $d['start'] > 0 ? round( $d['complete'] / $d['start'] * 100 ) : null, 'views' => $d['start'], 'comp' => $d['complete'] ];
     }
+    /* Long ranges: one point per week (over ~2 months) or per month (over ~6 months), so a 3- or 12-month
+       view reads as a trend instead of scattered daily dots. Compare mode stays daily (its windows are day-exact). */
+    $grain = 'daily';
+    if ( ! $cmp && count( $pts ) > 62 ) {
+        $grain  = count( $pts ) > 190 ? 'monthly' : 'weekly';
+        $groups = [];
+        foreach ( $pts as $i => $d ) {
+            $k = 'monthly' === $grain ? substr( $d['date'], 0, 7 ) : (string) intdiv( $i, 7 );
+            if ( ! isset( $groups[ $k ] ) ) {
+                $groups[ $k ] = [ 'date' => $d['date'], 'day' => 'monthly' === $grain ? date( 'M Y', strtotime( $d['date'] ) ) : 'Wk of ' . $d['day'], 'views' => 0, 'comp' => 0 ];
+            }
+            $groups[ $k ]['views'] += (int) $d['views'];
+            $groups[ $k ]['comp']  += (int) $d['comp'];
+        }
+        $pts = [];
+        foreach ( $groups as $g ) { $g['rate'] = $g['views'] > 0 ? round( $g['comp'] / $g['views'] * 100 ) : null; $pts[] = $g; }
+    }
     $has   = count( array_filter( array_column( $pts, 'rate' ), fn( $r ) => $r !== null ) ) > 0;
     $n     = count( $pts );
     $maxi  = max( 1, $n - 1 );
@@ -532,7 +549,7 @@ function cfg_an_cr_chart( array $ctx ): void {
     $xpos  = fn( $i ) => round( $i / $maxi * 600, 1 );
     ?>
     <div class="cfg-an-card" style="margin-bottom:20px;">
-        <h3>Conversion Rate — <?= esc_html( $cmp ? 'before vs after' : $ctx['label'] ) ?> <span style="font-size:11px;font-weight:400;color:#9ca3af;text-transform:none;letter-spacing:0;">fills ÷ entries, <?= esc_html( $who ) ?></span></h3>
+        <h3>Conversion Rate — <?= esc_html( $cmp ? 'before vs after' : $ctx['label'] ) ?> <span style="font-size:11px;font-weight:400;color:#9ca3af;text-transform:none;letter-spacing:0;">fills ÷ entries, <?= esc_html( $who ) ?><?= 'daily' !== $grain ? ' · ' . esc_html( $grain ) . ' points' : '' ?></span></h3>
         <?php if ( ! $has ): ?>
         <p style="font-size:13px;color:#9ca3af;margin:0;">No conversion data yet — visit your forms to start tracking.</p>
         <?php else: ?>
@@ -556,12 +573,12 @@ function cfg_an_cr_chart( array $ctx ): void {
                 <line x1="0" y1="<?= $y ?>" x2="600" y2="<?= $y ?>" stroke="#f3f4f6" stroke-width="1"/>
                 <?php endforeach; ?>
                 <?php
-                $segs = []; $cur = [];
+                /* One connected line through every point that has data; quiet days/weeks don't break it. */
+                $cur = [];
                 foreach ( $pts as $i => $d ) {
                     if ( $d['rate'] !== null ) { $cur[] = $xpos( $i ) . ',' . round( 110 - min( 100, $d['rate'] ) * 1.1, 1 ); }
-                    elseif ( $cur ) { $segs[] = $cur; $cur = []; }
                 }
-                if ( $cur ) $segs[] = $cur;
+                $segs = $cur ? [ $cur ] : [];
                 foreach ( $segs as $seg ): if ( count( $seg ) < 2 ) continue; ?>
                 <polyline points="<?= esc_attr( implode( ' ', $seg ) ) ?>" fill="none" stroke="#2271b1" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
                 <?php endforeach; ?>
